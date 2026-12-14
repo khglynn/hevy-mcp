@@ -99,15 +99,17 @@ export interface TemplateSearchResult {
 }
 
 /**
- * A successful answer's body: JSON when it is JSON, else the text itself (trimmed). Hevy answers some
- * writes with a bare id rather than JSON (createExerciseTemplate, below); a write Hevy has saved must
+ * A successful answer's body. A read must be JSON: anything else throws, so a garbled page is never
+ * taken (or cached) as a short list. A write that isn't JSON comes back as its text (trimmed): Hevy
+ * answers some writes with a bare id (createExerciseTemplate, below), and a write Hevy has saved must
  * never read as a failure, or the caller retries and saves it again.
  */
-export function parseBody(text: string): unknown {
+export function parseBody(text: string, method = "GET"): unknown {
   if (!text) return null;
   try {
     return JSON.parse(text);
-  } catch {
+  } catch (e) {
+    if (method === "GET") throw e;
     return text.trim();
   }
 }
@@ -159,7 +161,7 @@ export class HevyClient {
 
       const text = await res.text();
       if (!res.ok) throw new HevyError(res.status, text);
-      return parseBody(text);
+      return parseBody(text, method);
     }
     throw new HevyError(429, "Rate limited after retries");
   }

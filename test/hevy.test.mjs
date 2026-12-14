@@ -134,6 +134,7 @@ test("a library too big to read whole says so instead of looking complete", asyn
 for (const [what, body] of [
   ["a bare uuid", "ab09c224-8f3e-4d1a-9c2b-0e5f6a7b8c9d"],
   ["a uuid that starts with digits", "9a5d2975-15b8-4049-a1e5-1b19c413be19\n"],
+  ["a uuid that starts with 0 and a digit", "03f1c2d4-15b8-4049-a1e5-1b19c413be19"],
   ["the spec's JSON", JSON.stringify({ id: 123 })],
 ]) {
   test(`creating an exercise reads ${what} as its id, and forgets the cached library`, async () => {
@@ -152,3 +153,12 @@ for (const [what, body] of [
     assert.equal(store.has(cache.key), false);
   });
 }
+
+test("a read that isn't JSON still fails, so a garbled page is never cached as a short list", async () => {
+  const { store, cache } = fakeCache();
+  const fetchImpl = async () => new Response("<html>maintenance</html>", { status: 200 });
+  await withFetch(fetchImpl, async () => {
+    await assert.rejects(new HevyClient("key", cache).searchExerciseTemplates({ query: "lunge" }));
+  });
+  assert.equal(store.size, 0);
+});

@@ -643,7 +643,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     server,
     ctx,
     "create_exercise_template",
-    "Create a custom exercise template; returns its { id }. Hevy checks exercise_type / equipment_category / muscle_group against the values listed on each. Search the library first: Hevy allows two templates with the same title, and has no delete.",
+    "Create a custom exercise template; returns its { id }. Hevy checks exercise_type / equipment_category / muscle_group against the values listed on each. Search the library first: Hevy allows two templates with the same title, and this connector can't delete one (the person removes a copy in the Hevy app).",
     {
       title: z.string(),
       exercise_type: z
