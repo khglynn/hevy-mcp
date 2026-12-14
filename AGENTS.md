@@ -78,6 +78,7 @@ Claude renders a connector's icon from the parent domain's site icon, not from a
 
 - Base `https://api.hevyapp.com/v1`, header `api-key` (a UUID). **Requires Hevy Pro.** `GET /user/info` returns `{ data: { id, name, url } }`; a bad key is a 401 with body `InvalidApiKey`.
 - `pageSize` max 10 everywhere except `exercise_templates` (100). The template list is read to Hevy's own `page_count` (one request per 100; until 2026-11-12 it stopped at 600 and a bigger library lost the rest silently), cached per user in KV (`tplcache:<userId>`, 6h, stored as `{ v, templates, complete }`) and dropped when a custom template is created. `search_exercise_templates` answers `{ page, page_count, total, exercise_templates }`, so listing a library is `limit: 100` and a walk through the pages.
+- `POST /exercise_templates` answers the new id as bare text (`ab09c224-…`), not the spec's `{"id": …}` (seen in the Worker's logs 2026-12-13/14). So a write's non-JSON 2xx body comes back as text, and `createExerciseTemplate` returns `{ id }`; reads still must be JSON.
 - Undocumented low rate limit → 429s; the client backs off. No DELETE endpoints; routine folders have no update; body-measurement PUT is a full overwrite; Hevy's read endpoint omits `rep_range` and `rpe` even though the spec lists them.
 
 ## ChatGPT caveat
