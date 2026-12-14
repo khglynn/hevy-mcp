@@ -98,6 +98,20 @@ export interface TemplateSearchResult {
   note?: string;
 }
 
+/**
+ * A successful answer's body: JSON when it is JSON, else the text itself (trimmed). Hevy answers some
+ * writes with a bare id rather than JSON (createExerciseTemplate, below); a write Hevy has saved must
+ * never read as a failure, or the caller retries and saves it again.
+ */
+export function parseBody(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text.trim();
+  }
+}
+
 export class HevyClient {
   private deadline = Date.now() + CALL_DEADLINE_MS;
   private apiKey: string;
@@ -145,7 +159,7 @@ export class HevyClient {
 
       const text = await res.text();
       if (!res.ok) throw new HevyError(res.status, text);
-      return text ? JSON.parse(text) : null;
+      return parseBody(text);
     }
     throw new HevyError(429, "Rate limited after retries");
   }
@@ -271,9 +285,16 @@ export class HevyClient {
       body: { routine_folder: { title } },
     });
   }
+  /**
+   * Hevy's spec says this answers `{"id": ...}`, but it answers the new template's id as bare text
+   * ("ab09c224-8…", read in the Worker's logs 2026-12-13 and 12-14). Until 2026-12-14 that bare id
+   * went to JSON.parse and the tool reported "Something went wrong" after Hevy had already saved the
+   * exercise, so each retry made another copy. Either shape now comes back as `{ id }`.
+   */
   async createExerciseTemplate(exercise: unknown) {
     const created = await this.request("POST", "/exercise_templates", { body: { exercise } });
     if (this.cache) await this.cache.kv.delete(this.cache.key);
+    if (typeof created === "string" || typeof created === "number") return { id: String(created) };
     return created;
   }
   createBodyMeasurement(measurement: unknown) {
