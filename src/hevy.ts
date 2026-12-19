@@ -9,9 +9,6 @@
  *  - Template search is the most-called tool and reads the whole template
  *    list (one upstream request per 100 templates), so the list is cached
  *    per user in KV.
- *
- * No constructor parameter properties in this file: `test/hevy.test.mjs`
- * imports it straight into Node, which strips types but can't rewrite those.
  */
 
 const BASE = "https://api.hevyapp.com/v1";

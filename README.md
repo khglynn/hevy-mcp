@@ -12,7 +12,7 @@ Use a computer for setup. You need Hevy Pro.
 2. On Hevy's website, go to Settings → Developer. Copy the API key next to Revoke. The key stays there until you revoke it.
 3. In Claude on the web or desktop, go to **Customize → Connectors → + → Add custom connector**. Paste the address from the page. Claude fills in the sign-in settings; keep **Always required** and **Anthropic's hosted client metadata**, then continue.
 4. Claude opens the connection page. Paste your Hevy key, choose **Read only** or **Read + write**, and select **Connect**.
-5. Claude shows a brief success page, then returns you to the app.
+5. You go straight back to Claude, which finishes the connection and shows it as connected.
 
 On Team or Enterprise, an Owner must first add the connector under **Organization settings → Connectors**. You can then select **Connect**.
 
@@ -37,7 +37,7 @@ npx wrangler kv namespace create OAUTH_KV     # paste the id into wrangler.jsonc
 OWNER=$(openssl rand -hex 16); echo "owner token: $OWNER"
 printf '%s' "$OWNER" | npx wrangler secret put OWNER_TOKEN        # optional, unlocks /admin
 printf '%s' "Your Name" | npx wrangler secret put OPERATOR_NAME   # named on the connect + privacy pages
-printf '%s' "https://buymeacoffee.com/you" | npx wrangler secret put TIP_URL   # optional tip link on three pages
+printf '%s' "https://buymeacoffee.com/you" | npx wrangler secret put TIP_URL   # optional tip link on two pages
 npx wrangler deploy
 ```
 
