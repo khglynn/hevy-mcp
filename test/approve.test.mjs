@@ -7,19 +7,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 // The source imports its neighbours without ".ts", as wrangler's bundler allows and Node doesn't.
+const SRC = new URL("../src/", import.meta.url).href;
 registerHooks({
   resolve: (specifier, context, next) =>
-    next(specifier.startsWith("./") && context.parentURL?.includes("/src/") ? `${specifier}.ts` : specifier, context),
+    next(specifier.startsWith("./") && context.parentURL?.startsWith(SRC) ? `${specifier}.ts` : specifier, context),
 });
 const { default: pages } = await import("../src/pages.ts");
 
 const KEY = "11111111-2222-4333-8444-555555555555";
 const CODE_URL = (redirectUri) => `${redirectUri}?code=the-code&state=the-state`;
 
-async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback", hevyStatus = 200, completeAuthorization } = {}) {
+async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback", hevyStatus = 200, completeAuthorization, put } = {}) {
   const store = new Map();
   const env = {
-    OAUTH_KV: { get: async (k) => store.get(k) ?? null, put: async (k, v) => void store.set(k, v) },
+    OAUTH_KV: { get: async (k) => store.get(k) ?? null, put: put ?? (async (k, v) => void store.set(k, v)) },
     OAUTH_PROVIDER: { completeAuthorization: completeAuthorization ?? (async ({ request }) => ({ redirectTo: CODE_URL(request.redirectUri) })) },
   };
   const body = new URLSearchParams({ oauthReqInfo: JSON.stringify({ redirectUri, scope: [], state: "the-state" }), hevy_key: KEY, can_write: "on" });
@@ -55,6 +56,17 @@ test("a grant that fails says nothing is connected, and hands nothing back", asy
   assert.equal(status, 503);
   assert.match(html, /nothing is connected/);
   assert.doesNotMatch(html, /http-equiv="refresh"/);
+});
+
+test("a record that can't be saved stops before any grant is made", async () => {
+  let asked = false;
+  const { status, html } = await approve({
+    put: async () => { throw new Error("KV is down"); },
+    completeAuthorization: async () => { asked = true; return { redirectTo: "https://claude.ai/" }; },
+  });
+  assert.equal(status, 503);
+  assert.match(html, /nothing is connected/);
+  assert.equal(asked, false);
 });
 
 test("a key Hevy refuses still says so on the form", async () => {

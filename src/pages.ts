@@ -598,7 +598,7 @@ app.post("/approve", async (c) => {
     log("approve.connected", { userId, client, canWrite, returning: !!existing });
   } catch (e) {
     log("approve.complete_failed", { client, error: String(e) });
-    return again(`Your key is fine, but the connection couldn't be completed, so nothing is connected. Go back to ${client} and choose Connect again.`, 503);
+    return again(`Your key is fine, but the connection couldn't be completed, so nothing is connected. Paste your key and select Connect to try again. If it keeps failing, start again from ${client}.`, 503);
   }
   return c.html(returnPage(redirectTo, client));
 });
