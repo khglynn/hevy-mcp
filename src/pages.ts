@@ -177,7 +177,6 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         th { font-family: "Barlow Condensed", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ash); font-size: 15px; }
         th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--edge); vertical-align: top; }
         .small { font-size: 13px; color: var(--ash); font-family: ui-monospace, Menlo, monospace; }
-        .stamp { font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: clamp(64px, 14vw, 110px); line-height: .9; text-transform: uppercase; color: var(--tape); margin: 0 0 8px; }
         @media (prefers-reduced-motion: no-preference) { .btn, .copy, .opt { transition: filter .15s, border-color .15s, color .15s, box-shadow .15s; } }
         @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px 1fr; gap: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
       </style>
@@ -431,18 +430,38 @@ async function bumpFails(env: AppEnv, key: string): Promise<void> {
   await env.OAUTH_KV.put(key, String(n), { expirationTtl: 60 * 60 });
 }
 
-function successPage(name: string, redirectTo: string, canWrite: boolean, client: string, operator: string, tip: string | null) {
-  return layout(
-    html`<meta http-equiv="refresh" content="4;url=${redirectTo}" />
-      <div class="stamp">Connected</div>
-      <h2>Connected as ${name || "your Hevy account"}</h2>
-      <p>${canWrite ? `You can now ask ${client} to read your workouts and add or edit them.` : `${client} can now read your workouts. To let it add or edit them, reconnect and choose Read + write.`}</p>
-      <p class="fine">Returning to ${client}… If nothing happens, <a href="${redirectTo}">continue</a>. Wrong Hevy account? <a href="/start">Start over</a>.</p>
-      ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}`,
-    "Connected",
-    "connected",
-  );
-}
+/**
+ * The last hop. `redirectTo` carries the code the client still has to exchange,
+ * so nothing is connected until the browser gets there: this page leaves at
+ * once, loads nothing (a refresh waits for the page's own files), and never
+ * says "connected". The client says that, once it is true.
+ *
+ * A page and not a 302, because browsers hold a redirect that follows a form
+ * POST to the form's own `form-action`, which is 'self' here to keep the key
+ * from being posted anywhere else. It also leaves something to read, and a
+ * link, when the client is an app (cursor://) and the tab stays behind.
+ */
+const returnPage = (redirectTo: string, client: string) => html`<!doctype html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta http-equiv="refresh" content="0;url=${redirectTo}" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Back to ${client}</title>
+      <style>
+        :root { color-scheme: dark; }
+        body { margin: 0; padding: 56px 22px; background: #0b0d11; color: #f3efe6; font: 17px/1.5 "Helvetica Neue", Arial, sans-serif; }
+        main { max-width: 640px; margin: 0 auto; }
+        a { color: inherit; text-decoration-color: #ff7a1a; text-underline-offset: 3px; }
+      </style>
+    </head>
+    <body>
+      <main data-page="returning">
+        <p>Taking you back to ${client} to finish connecting…</p>
+        <p>Still here? <a href="${redirectTo}">Continue to ${client}</a></p>
+      </main>
+    </body>
+  </html>`;
 
 app.post("/approve", async (c) => {
   const origin = new URL(c.req.url).origin;
@@ -547,34 +566,41 @@ app.post("/approve", async (c) => {
   // The OAuth user id (`hevy_` + hash of Hevy's id), the first segment of every token; see HevyProps.hevyUserId.
   const userId = await deriveUserId(user.id);
   const memberRecordKey = `member:${userId}`;
-  const existing = await c.env.OAUTH_KV.get<{ firstConnectedAt?: string }>(memberRecordKey, "json");
-
   const now = new Date().toISOString();
   const fingerprint = await keyFingerprint(key);
-  const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
-    request: req,
-    userId,
-    metadata: { name: user.name, client, canWrite, connectedAt: now, keyFingerprint: fingerprint },
-    scope: req.scope,
-    props: { v: PROPS_VERSION, hevyApiKey: key, keyFingerprint: fingerprint, hevyUserId: userId, name: user.name, canWrite, client },
-    // The library default revokes this person's earlier grants for the same
-    // client id + redirect URI. Claude.ai is ONE client id for every claude.ai
-    // account, so with the default a second claude.ai account connecting the
-    // same Hevy key silently logged the first one out (Worker logs, 2026-09-02:
-    // 401, refresh 400, "Authentication required"). Every connection is its
-    // own grant; stale ones expire with their refresh token.
-    revokeExistingGrants: false,
-  });
-  await Promise.all([
-    c.env.OAUTH_KV.put(
-      memberRecordKey,
-      JSON.stringify({ name: user.name, firstConnectedAt: existing?.firstConnectedAt ?? now, lastConnectedAt: now }),
-      { expirationTtl: 365 * DAY }, // the privacy page promises a year; each connect restarts it
-    ),
-    c.env.OAUTH_KV.put(memberKey, userId, { expirationTtl: 365 * DAY }),
-  ]);
-  log("approve.connected", { userId, client, canWrite, returning: !!existing });
-  return c.html(successPage(user.name, redirectTo, canWrite, client, operatorName(c.env), tipUrl(c.env)));
+  // The membership record goes first: after the grant exists nothing is left
+  // that can fail, so a failure here always means "not connected".
+  let redirectTo: string;
+  try {
+    const existing = await c.env.OAUTH_KV.get<{ firstConnectedAt?: string }>(memberRecordKey, "json");
+    await Promise.all([
+      c.env.OAUTH_KV.put(
+        memberRecordKey,
+        JSON.stringify({ name: user.name, firstConnectedAt: existing?.firstConnectedAt ?? now, lastConnectedAt: now }),
+        { expirationTtl: 365 * DAY }, // the privacy page promises a year; each connect restarts it
+      ),
+      c.env.OAUTH_KV.put(memberKey, userId, { expirationTtl: 365 * DAY }),
+    ]);
+    ({ redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
+      request: req,
+      userId,
+      metadata: { name: user.name, client, canWrite, connectedAt: now, keyFingerprint: fingerprint },
+      scope: req.scope,
+      props: { v: PROPS_VERSION, hevyApiKey: key, keyFingerprint: fingerprint, hevyUserId: userId, name: user.name, canWrite, client },
+      // The library default revokes this person's earlier grants for the same
+      // client id + redirect URI. Claude.ai is ONE client id for every claude.ai
+      // account, so with the default a second claude.ai account connecting the
+      // same Hevy key silently logged the first one out (Worker logs, 2026-09-02:
+      // 401, refresh 400, "Authentication required"). Every connection is its
+      // own grant; stale ones expire with their refresh token.
+      revokeExistingGrants: false,
+    }));
+    log("approve.connected", { userId, client, canWrite, returning: !!existing });
+  } catch (e) {
+    log("approve.complete_failed", { client, error: String(e) });
+    return again(`Your key is fine, but the connection couldn't be completed, so nothing is connected. Go back to ${client} and choose Connect again.`, 503);
+  }
+  return c.html(returnPage(redirectTo, client));
 });
 
 // ---------- /admin — owner only ----------

@@ -84,7 +84,7 @@ export function randomToken(): string {
   return crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
 }
 
-/** Optional "buy me a coffee" style link, shown lightly on the start, connected, and privacy pages when TIP_URL is set. */
+/** Optional "buy me a coffee" style link, shown lightly on the start and privacy pages when TIP_URL is set. */
 export function tipUrl(env: { TIP_URL?: string }): string | null {
   const u = (env.TIP_URL ?? "").trim();
   return /^https:\/\//.test(u) ? u : null;
