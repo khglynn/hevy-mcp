@@ -1,6 +1,6 @@
 # Brand assets
 
-*Added 2026-09-02.* The two images the Worker serves are embedded in the code as base64 (`src/og-image.ts`, `src/favicon.ts`) so the deploy stays a single file with no asset bucket. The HTML files here are their source of truth; the PNGs are what got rendered from them.
+*Added 2026-09-02.* The images the Worker serves are embedded in the code as base64 (`src/og-image.ts`, `src/favicon.ts`) so the deploy stays a single file with no asset bucket. The HTML files here are their source of truth; the PNGs are what got rendered from them.
 
 | Source | Rendered | Served at | Used for |
 |---|---|---|---|
@@ -16,10 +16,11 @@ Any headless browser works. With the Playwright CLI (the Playwright MCP's browse
 cd assets && python3 -m http.server 8791 --bind 127.0.0.1 &
 npx playwright screenshot --viewport-size=1200,630 --wait-for-timeout=2500 http://127.0.0.1:8791/og-card.html og-card.png
 npx playwright screenshot --viewport-size=180,180 'http://127.0.0.1:8791/icon.html?home' icon-home-180.png
+# The tab icon needs a see-through background, which that command can't give, so it uses the headless shell Playwright installs
+# (~/.cache/ms-playwright on Linux, ~/Library/Caches/ms-playwright on a Mac):
+<chrome-headless-shell> --default-background-color=00000000 --hide-scrollbars --window-size=256,256 --screenshot=icon-256.png http://127.0.0.1:8791/icon.html
 kill %1
 ```
-
-`icon-256.png` needs a see-through background, which that command can't give: use chrome-headless-shell from Playwright's cache with `--default-background-color=00000000 --window-size=256,256 --screenshot=icon-256.png`.
 
 The card loads Barlow from Google Fonts, so give it the wait. Then embed the bytes:
 

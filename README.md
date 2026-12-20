@@ -47,7 +47,7 @@ Write the owner token down now — Cloudflare will not show it again.
 
 **Set your name.** The connect and privacy pages tell people who is holding their key ("a server run by …"). Until `OPERATOR_NAME` is set they say "the person who runs this server". It is set as a secret only so it survives deploys and stays out of the repo.
 
-**Your icon.** `src/favicon.ts` holds a 128×128 PNG as a base64 string; replace `FAVICON_PNG_B64` with your own (`base64 < icon.png | tr -d '\n'`). It is the browser-tab icon, the OAuth `logo_uri`, and the MCP server icon; leave it and you ship someone else's mark.
+**Your icon.** `src/favicon.ts` holds two PNGs as base64 strings; replace both with your own (`base64 < icon.png | tr -d '\n'`). `FAVICON_PNG_B64` (256×256, see-through round the mark) is the browser-tab icon, the OAuth `logo_uri`, and the MCP server icon. `TOUCH_PNG_B64` (180×180, solid to the edges) is the iPhone home screen icon. Leave them and you ship someone else's mark.
 
 Then send people `https://<your-host>/start`.
 
