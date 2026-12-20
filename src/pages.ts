@@ -22,7 +22,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import { type ClientLabel, describeClient, identifyClient } from "./clients";
-import { FAVICON_SIZE, faviconPngBytes } from "./favicon";
+import { FAVICON_SIZE, faviconPngBytes, touchPngBytes } from "./favicon";
 import { OG_HEIGHT, OG_WIDTH, ogPngBytes } from "./og-image";
 import { HevyError, validateHevyKey } from "./hevy";
 import { PROPS_VERSION } from "./mcp";
@@ -195,10 +195,10 @@ app.get("/favicon.ico", (c) =>
   c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/apple-touch-icon.png", (c) =>
-  c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
+  c.body(touchPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/apple-touch-icon-precomposed.png", (c) =>
-  c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
+  c.body(touchPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/og.png", (c) =>
   c.body(ogPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),

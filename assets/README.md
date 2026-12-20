@@ -5,7 +5,8 @@
 | Source | Rendered | Served at | Used for |
 |---|---|---|---|
 | `og-card.html` | `og-card.png` (1200x630) | `/og.png` | Link previews (iMessage, Slack, Twitter cards) via the `og:image` tag on the start, connect, and privacy pages |
-| `icon.html` | `icon-256.png` (256x256) | `/favicon.png`, `/favicon.ico`, `/apple-touch-icon.png` | Browser tab, iOS home screen, the OAuth `logo_uri`, and the MCP server icon |
+| `icon.html` | `icon-256.png` (256x256, see-through round the plate) | `/favicon.png`, `/favicon.ico` | Browser tab, the OAuth `logo_uri`, and the MCP server icon |
+| `icon.html?home` | `icon-home-180.png` (180x180, solid) | `/apple-touch-icon.png` | iOS home screen |
 
 ## Re-rendering after an edit
 
@@ -14,16 +15,18 @@ Any headless browser works. With the Playwright CLI (the Playwright MCP's browse
 ```bash
 cd assets && python3 -m http.server 8791 --bind 127.0.0.1 &
 npx playwright screenshot --viewport-size=1200,630 --wait-for-timeout=2500 http://127.0.0.1:8791/og-card.html og-card.png
-npx playwright screenshot --viewport-size=256,256 http://127.0.0.1:8791/icon.html icon-256.png
+npx playwright screenshot --viewport-size=180,180 'http://127.0.0.1:8791/icon.html?home' icon-home-180.png
 kill %1
 ```
+
+`icon-256.png` needs a see-through background, which that command can't give: use chrome-headless-shell from Playwright's cache with `--default-background-color=00000000 --window-size=256,256 --screenshot=icon-256.png`.
 
 The card loads Barlow from Google Fonts, so give it the wait. Then embed the bytes:
 
 ```bash
 python3 - <<'EOF'
 import base64, re
-for png, ts, name in [("assets/og-card.png", "src/og-image.ts", "OG_PNG_B64"), ("assets/icon-256.png", "src/favicon.ts", "FAVICON_PNG_B64")]:
+for png, ts, name in [("assets/og-card.png", "src/og-image.ts", "OG_PNG_B64"), ("assets/icon-256.png", "src/favicon.ts", "FAVICON_PNG_B64"), ("assets/icon-home-180.png", "src/favicon.ts", "TOUCH_PNG_B64")]:
     b64 = base64.b64encode(open(png, "rb").read()).decode()
     src = open(ts).read()
     src = re.sub(rf'(export const {name} =\n  ")[^"]+(")', lambda m: m.group(1) + b64 + m.group(2), src)
