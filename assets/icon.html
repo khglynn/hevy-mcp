@@ -2,11 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<!-- The plate, cut out: nothing behind it, so a tab shows a circle and never a square. ?home is the phone's
+     version, solid to the edges, because an iPhone fills see-through parts with black. -->
 <style>
-  html, body { margin: 0; width: 256px; height: 256px; overflow: hidden; background: #0b0d11; }
-  .plate { position: absolute; left: 20px; top: 20px; width: 216px; height: 216px; border-radius: 50%; background: #1b2028; border: 22px solid #ff7a1a; box-sizing: border-box; box-shadow: inset 0 0 0 18px #0b0d11; }
-  .hub { position: absolute; left: 104px; top: 104px; width: 48px; height: 48px; border-radius: 50%; background: #f3efe6; }
+  html, body { margin: 0; overflow: hidden; background: transparent; }
+  svg { display: block; width: 100vw; height: 100vh; }
 </style>
 </head>
-<body><div class="plate"></div><div class="hub"></div></body>
+<body>
+<svg viewBox="0 0 512 512"><g id="plate"><circle cx="256" cy="256" r="244" fill="#ff7a1a"/><circle cx="256" cy="256" r="194" fill="#0b0d11"/><circle cx="256" cy="256" r="150" fill="#262d36"/><circle cx="256" cy="256" r="66" fill="#f3efe6"/></g></svg>
+<script>
+  if (location.search === "?home") {
+    document.body.style.background = "#0b0d11";
+    document.getElementById("plate").setAttribute("transform", "translate(256 256) scale(.88) translate(-256 -256)");
+  }
+</script>
+</body>
 </html>
