@@ -643,17 +643,19 @@ export function buildServer(ctx: ToolContext): McpServer {
     server,
     ctx,
     "create_exercise_template",
-    "Create a custom exercise template. exercise_type / equipment_category / muscle_group are validated server-side by Hevy; an error response lists valid values if one is off.",
+    "Create a custom exercise template; returns its { id }. Hevy checks exercise_type / equipment_category / muscle_group against the values listed on each. Search the library first: Hevy allows two templates with the same title, and this connector can't delete one (the person removes a copy in the Hevy app).",
     {
       title: z.string(),
       exercise_type: z
         .string()
-        .describe('Hevy CustomExerciseType, e.g. "weight_reps", "reps_only", "duration", "distance".'),
+        .describe('One of: "weight_reps", "reps_only", "bodyweight_reps", "bodyweight_assisted_reps", "duration", "weight_duration", "distance_duration", "short_distance_weight".'),
       equipment_category: z
         .string()
-        .describe('e.g. "barbell", "dumbbell", "machine", "bodyweight", "cable", "other".'),
-      muscle_group: z.string().describe('Primary muscle, e.g. "chest", "back", "legs", "biceps".'),
-      other_muscles: z.array(z.string()).optional(),
+        .describe('One of: "none" (bodyweight), "barbell", "dumbbell", "kettlebell", "machine" (cables too), "plate", "resistance_band", "suspension", "other".'),
+      muscle_group: z
+        .string()
+        .describe('Primary muscle, one of: "abdominals", "shoulders", "biceps", "triceps", "forearms", "quadriceps", "hamstrings", "calves", "glutes", "abductors", "adductors", "lats", "upper_back", "traps", "lower_back", "chest", "cardio", "neck", "full_body", "other".'),
+      other_muscles: z.array(z.string()).optional().describe("Secondary muscles, from the same list as muscle_group."),
     },
     (e, hevy) => hevy.createExerciseTemplate(e),
   );
