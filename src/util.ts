@@ -4,6 +4,8 @@
  */
 
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { LinkRef, NewLink, TokenAnswer } from "./desk";
+import { type Tokens, hevyAt } from "./signin";
 
 /** The Worker env plus the helpers workers-oauth-provider injects at runtime. */
 export type AppEnv = Env & { OAUTH_PROVIDER: OAuthHelpers };
@@ -109,15 +111,35 @@ export async function keyFingerprint(apiKey: string): Promise<string> {
   return (await sha256Hex("hevy-fp:" + apiKey.toLowerCase())).slice(0, 16);
 }
 
+/** Where Hevy's API is: Hevy, or a stand-in on this machine (HEVY_AT, tests only). */
+export const hevyApi = (env: AppEnv): string => hevyAt(env).api;
+
+/**
+ * The fingerprint a sign-in's grants carry in place of a key's, so that a dead
+ * key never takes them down and the other way round (`revokeAllGrants`).
+ */
+export const SIGNED_IN = "hevy-sign-in";
+
+/** One person's desk (src/desk.ts), by the user id inside a verified grant. */
+export function deskOf(env: AppEnv, userId: string) {
+  const ask = async <T>(call: string, x: object = {}): Promise<T> => {
+    const res = await env.HEVY_DESK.get(env.HEVY_DESK.idFromName(userId)).fetch("https://desk/", { method: "POST", body: JSON.stringify({ call, ...x }) });
+    if (!res.ok) throw new Error(`the desk answered ${res.status}`);
+    return (await res.json()) as T;
+  };
+  return {
+    connect: (tokens: Tokens, link: NewLink) => ask<{ on: boolean }>("connect", { tokens, link }),
+    standing: (link: LinkRef) => ask<{ on: boolean }>("standing", { ...link }),
+    token: (link: LinkRef, x: { write: boolean; measures: boolean; refused?: string }) => ask<TokenAnswer>("token", { ...link, ...x }),
+    leave: (id: string) => ask<{ on: boolean }>("leave", { id }),
+    wipe: () => ask<{ on: boolean }>("wipe"),
+  };
+}
+
 export function clientIp(request: Request): string {
   return request.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
-/**
- * Revoke a user's grants. With `onlyFingerprint`, only grants whose metadata
- * carries that key fingerprint go — so a retired key on one client never
- * takes down a healthy client that already reconnected with the new key.
- */
 /**
  * Revoke every grant a person holds, or only those carrying one key
  * fingerprint (a dead key must not take down a client that already
@@ -142,12 +164,31 @@ export async function revokeAllGrants(env: AppEnv, userId: string, onlyFingerpri
   return revoked;
 }
 
+/** One app's link to a sign-in goes. With the last one the desk is empty, and what was cached from Hevy goes too. */
+export async function leaveDesk(env: AppEnv, userId: string, linkId: string): Promise<void> {
+  const { on } = await deskOf(env, userId).leave(linkId);
+  if (!on) await env.OAUTH_KV.delete(`tplcache:${userId}`);
+}
+
 /**
- * Forget a person entirely: every grant (best effort, KV list), the membership
- * record, every key hash that points at them, the template cache. Shared by the
+ * One grant, and the link to a sign-in that went with it. The link first: that
+ * takes hold everywhere at once, where the grant's record can linger in KV's
+ * cache for up to a minute.
+ */
+export async function revokeOne(env: AppEnv, userId: string, grantId: string): Promise<void> {
+  const grant = await env.OAUTH_KV.get<{ metadata?: { link?: string } }>(`grant:${userId}:${grantId}`, "json");
+  if (grant?.metadata?.link) await leaveDesk(env, userId, grant.metadata.link);
+  await env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
+}
+
+/**
+ * Forget a person entirely: their sign-in with Hevy (at once: no app can use it
+ * from here on), every grant (best effort, KV list), the membership record,
+ * every key hash that points at them, the template cache. Shared by the
  * `disconnect everywhere` tool and the admin "Remove person" button.
  */
 export async function forgetPerson(env: AppEnv, userId: string): Promise<{ revoked: number; keysForgotten: number }> {
+  await deskOf(env, userId).wipe();
   const revoked = await revokeAllGrants(env, userId);
   const deletions: Promise<void>[] = [env.OAUTH_KV.delete(`member:${userId}`), env.OAUTH_KV.delete(`tplcache:${userId}`)];
   let keysForgotten = 0;

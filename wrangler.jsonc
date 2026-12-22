@@ -13,14 +13,22 @@
  *                     it as a secret so it survives deploys and stays out of
  *                     the public repo; unset, the pages say "the person who
  *                     runs this server".
+ *   HEVY_CLIENT_ID, HEVY_CLIENT_SECRET, HEVY_SEAL
+ *                   — optional, all three or none. With them, people sign in
+ *                     with Hevy and need no key and no Hevy Pro. The first two
+ *                     come from an app made at developers.hevy.com/apps, whose
+ *                     redirect address is https://<your address>/hevy/back;
+ *                     the third is `openssl rand -base64 32`, made once and
+ *                     kept nowhere else (a new one signs those people out).
+ *                     Take HEVY_CLIENT_ID away to switch it off.
  *   TIP_URL         — optional. An https link (Buy Me a Coffee, Ko-fi) shown
  *                     lightly on the start, connected, and privacy pages.
  *
  * Deploying to your own account: replace the KV namespace id below with the
  * one `wrangler kv namespace create OAUTH_KV` prints, change or drop the
- * custom-domain route, and delete the `migrations` block entirely — it is
- * this deployment's history (a Durable Object that no longer exists) and a
- * fresh Worker does not need it.
+ * custom-domain route, and cut `migrations` down to its last line — the two
+ * before it are this deployment's history (a Durable Object that no longer
+ * exists) and a fresh Worker does not need them.
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -31,12 +39,23 @@
   // other is clientIdMetadataDocumentEnabled:true in src/index.ts); it also
   // hardens the provider's outbound fetch against SSRF.
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  // v1 created the per-session Durable Object; v2 retires it. The server is
-  // stateless per request now — the Hevy key lives only inside the OAuth grant.
+  // v1 created the per-session Durable Object; v2 retires it. A pasted key
+  // lives only inside its OAuth grant. v3 is for sign-ins with Hevy (below).
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["HevyMCP"] },
-    { "tag": "v2", "deleted_classes": ["HevyMCP"] }
+    { "tag": "v2", "deleted_classes": ["HevyMCP"] },
+    { "tag": "v3", "new_sqlite_classes": ["HevyDesk", "HevyCarried"] }
   ],
+  // For people who sign in with Hevy instead of pasting a key (src/desk.ts):
+  // one HevyDesk for each Hevy account, holding that sign-in, and a
+  // HevyCarried for ten minutes when Hevy came back in another browser.
+  // Neither holds anything until HEVY_CLIENT_ID and the other two are set.
+  "durable_objects": {
+    "bindings": [
+      { "name": "HEVY_DESK", "class_name": "HevyDesk" },
+      { "name": "HEVY_CARRIED", "class_name": "HevyCarried" }
+    ]
+  },
   // wrangler dev uses the first route's hostname for request URLs; pin the
   // local origin so dev pages don't print the production address.
   "dev": { "host": "localhost:8787" },

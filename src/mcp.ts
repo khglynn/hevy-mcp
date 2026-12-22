@@ -16,17 +16,16 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FAVICON_DATA_URI, FAVICON_SIZE } from "./favicon";
-import { HevyClient, HevyError, validateHevyKey } from "./hevy";
-import { type AppEnv, forgetPerson, log, memberKeyFor, operatorName, revokeAllGrants } from "./util";
+import { type HevyAuth, HevyClient, HevyError, HevySignInError, validateHevyKey } from "./hevy";
+import { type AppEnv, SIGNED_IN, deskOf, forgetPerson, hevyApi, leaveDesk, log, memberKeyFor, operatorName, revokeAllGrants, revokeOne, sha256Hex } from "./util";
 
+/** A pasted key. Every connection made before signing in with Hevy existed is one of these, and goes on as it was. */
 export const PROPS_VERSION = 3;
+/** A sign-in with Hevy. A number of its own, so that code from before it (a rollback) answers 401 and the app asks to connect again. */
+export const SIGN_IN_VERSION = 4;
 
-/** What a grant carries. Anything else is treated as unauthenticated. */
-export interface HevyProps {
-  v: number;
-  hevyApiKey: string;
-  /** Non-secret fingerprint of the key; also in grant metadata so a dead key revokes only its own grants. */
-  keyFingerprint: string;
+/** What every grant carries. Anything else is treated as unauthenticated. */
+interface CommonProps {
   /**
    * The OAuth user id: `hevy_` + 32 hex of SHA-256 over Hevy's own user id
    * (`deriveUserId`), never Hevy's id itself. It is also the first segment of
@@ -37,19 +36,43 @@ export interface HevyProps {
   canWrite: boolean;
   client: string;
 }
+/** Someone who pasted a key: the key is in here and nowhere else. */
+export interface KeyProps extends CommonProps {
+  v: typeof PROPS_VERSION;
+  hevyApiKey: string;
+  /** Non-secret fingerprint of the key; also in grant metadata so a dead key revokes only its own grants. */
+  keyFingerprint: string;
+}
+/** Someone who signed in with Hevy: the sign-in is on their desk (src/desk.ts), and this is this app's link to it. */
+export interface SignInProps extends CommonProps {
+  v: typeof SIGN_IN_VERSION;
+  link: { id: string; secret: string };
+  /** They said yes, in so many words, to body measurements. */
+  measures: boolean;
+}
+export type HevyProps = KeyProps | SignInProps;
 
 export function isHevyProps(p: unknown): p is HevyProps {
   if (!p || typeof p !== "object") return false;
   const o = p as Record<string, unknown>;
-  return (
-    o.v === PROPS_VERSION &&
-    typeof o.hevyApiKey === "string" &&
-    o.hevyApiKey.length > 0 &&
-    typeof o.keyFingerprint === "string" &&
-    typeof o.hevyUserId === "string" &&
-    o.hevyUserId.length > 0 &&
-    typeof o.canWrite === "boolean"
-  );
+  if (typeof o.hevyUserId !== "string" || o.hevyUserId.length === 0 || typeof o.canWrite !== "boolean") return false;
+  if (o.v === PROPS_VERSION) return typeof o.hevyApiKey === "string" && o.hevyApiKey.length > 0 && typeof o.keyFingerprint === "string";
+  const link = o.link as { id?: unknown; secret?: unknown } | undefined;
+  return o.v === SIGN_IN_VERSION && typeof link?.id === "string" && typeof link.secret === "string" && typeof o.measures === "boolean";
+}
+export const isSignIn = (p: HevyProps): p is SignInProps => p.v === SIGN_IN_VERSION;
+
+/** What the client sends Hevy: the key, or tokens asked of the desk, which decides on every call what this link may do. */
+function authFor({ env, props }: ToolContext): HevyAuth {
+  if (!isSignIn(props)) return props.hevyApiKey;
+  return {
+    async token({ write, path }, refused) {
+      const link = { id: props.link.id, hash: await sha256Hex(props.link.secret) };
+      const r = await deskOf(env, props.hevyUserId).token(link, { write, measures: path.startsWith("/body_measurements"), refused });
+      if ("access" in r) return r.access;
+      throw new HevySignInError(r.no);
+    },
+  };
 }
 
 export interface ToolContext {
@@ -93,14 +116,18 @@ function errorResult(text: string) {
  */
 async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
   const operator = operatorName(ctx.env);
+  if (isSignIn(ctx.props)) {
+    const said = await failSignedIn(e, ctx, ctx.props);
+    if (said) return said;
+  }
   if (e instanceof HevyError) {
-    if (e.status === 401) {
+    if (e.status === 401 && !isSignIn(ctx.props)) {
       // Confirm before tearing anything down: revoke only if the key itself is
       // rejected by Hevy's own user-info endpoint. A 401 from an odd path, a
       // gateway blip or a network error must not cost someone every connector.
       let confirmedDead = false;
       try {
-        await validateHevyKey(ctx.props.hevyApiKey);
+        await validateHevyKey(ctx.props.hevyApiKey, hevyApi(ctx.env));
       } catch (check) {
         confirmedDead = check instanceof HevyError && check.status === 401;
       }
@@ -129,7 +156,7 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
     }
     if (e.status === 429) {
       log("hevy.rate_limited", { userId: ctx.props.hevyUserId });
-      return errorResult("Hevy is receiving too many requests. Your key is fine. Wait a minute, then try again.");
+      return errorResult(`Hevy is receiving too many requests. Your ${isSignIn(ctx.props) ? "connection" : "key"} is fine. Wait a minute, then try again.`);
     }
     if (e.status >= 500 || e.status === 0) {
       log("hevy.upstream_failure", { userId: ctx.props.hevyUserId, status: e.status, write: isWrite });
@@ -162,6 +189,32 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
   return errorResult(`Something went wrong while using Hevy. Try once more. If it happens again, tell ${operator}.`);
 }
 
+/**
+ * The answers that differ for someone who signed in with Hevy and has no key.
+ * Null: the ones below fit as they are.
+ */
+async function failSignedIn(e: unknown, ctx: ToolContext, props: SignInProps) {
+  const userId = props.hevyUserId;
+  if (e instanceof HevySignInError) {
+    log("signin.no_token", { userId, client: props.client, why: e.why });
+    if (e.why === "gone") {
+      // Cut off in Hevy's own settings, or disconnected from another app a moment
+      // ago. Revoking is what makes the next request a 401 and the app ask again.
+      // Every sign-in grant when the desk is empty; only this one when it isn't.
+      if (ctx.grant) await revokeOne(ctx.env, userId, ctx.grant.id).catch((err) => log("signin.revoke_failed", { userId, error: String(err) }));
+      return errorResult(`This app isn't connected to Hevy any more, so nothing was read or changed. To reconnect, choose Connect again in your app and sign in with Hevy: ${ctx.origin}/start`);
+    }
+    if (e.why === "read-only") return errorResult(`This connection is read only, so nothing was changed. To let ${props.client} add or edit, connect again and choose Read + write: ${ctx.origin}/start`);
+    if (e.why === "measures") return errorResult(`This connection doesn't include body measurements, so none were read or changed. To include them, connect again and tick body measurements: ${ctx.origin}/start`);
+    return errorResult("Hevy couldn't be reached just now, and nothing was changed. Try again in a minute.");
+  }
+  if (e instanceof HevyError && (e.status === 401 || e.status === 403)) {
+    log("hevy.forbidden", { userId, status: e.status, signedIn: true });
+    return errorResult("Hevy turned that request down, though this app is still connected. Nothing was changed. It may be a limit of a free Hevy account (4 routines, 7 custom exercises), or something in Hevy this connection isn't allowed to do.");
+  }
+  return null;
+}
+
 /** "get_workout_count" -> "Get workout count" for a readable display title. */
 function titleCase(name: string): string {
   const s = name.replace(/_/g, " ");
@@ -185,11 +238,8 @@ function reg<S extends z.ZodRawShape>(
   const destructive = /^(update_|disconnect)/.test(name); // update_workout overwrites; creates are additive
   const callback = async (args: any) => {
     try {
-      const hevy = new HevyClient(ctx.props.hevyApiKey, {
-        kv: ctx.env.OAUTH_KV,
-        key: `tplcache:${ctx.props.hevyUserId}`,
-        ttlSeconds: TEMPLATE_CACHE_TTL,
-      });
+      const cache = { kv: ctx.env.OAUTH_KV, key: `tplcache:${ctx.props.hevyUserId}`, ttlSeconds: TEMPLATE_CACHE_TTL };
+      const hevy = new HevyClient(authFor(ctx), cache, hevyApi(ctx.env));
       return ok(await handler(args, hevy));
     } catch (e) {
       return await fail(e, ctx, !readOnly);
@@ -283,6 +333,9 @@ function forHevyRoutine<T extends { exercises: z.infer<typeof routineExercise>[]
 
 // ---------- the server, per request ----------
 export function buildServer(ctx: ToolContext): McpServer {
+  const signedIn = isSignIn(ctx.props);
+  /** A key reaches everything. A sign-in reaches body measurements only for someone who said so. */
+  const measures = !isSignIn(ctx.props) || ctx.props.measures;
   const server = new McpServer({
     name: "hevy-mcp",
     version: "0.3.0",
@@ -301,8 +354,9 @@ export function buildServer(ctx: ToolContext): McpServer {
       hevy_account: ctx.props.name,
       connected_via: ctx.props.client,
       can_write: ctx.props.canWrite,
+      ...(signedIn && { body_measurements: measures }),
       note: ctx.props.canWrite
-        ? `${ctx.props.client} can log workouts and create routines, folders, custom exercises, and body measurements. Hevy has no undo. Editing a workout replaces the saved version.`
+        ? `${ctx.props.client} can log workouts and create routines, folders, custom exercises${measures ? ", and body measurements" : ""}. Hevy has no undo. Editing a workout replaces the saved version.`
         : `Read only. To let ${ctx.props.client} add or edit, remove the Hevy connection, add it again, and choose "Read + write": ${ctx.origin}/start`,
     }),
   );
@@ -323,7 +377,9 @@ export function buildServer(ctx: ToolContext): McpServer {
       } catch (e) {
         log("tool.unexpected_error", { userId, tool: "disconnect", error: String(e) });
         return errorResult(
-          "This connection may not have been fully removed. Try again; if it keeps failing, remove the connector in your app and revoke the key on Hevy's Developer page: https://hevy.com/settings?developer",
+          signedIn
+            ? "This connection may not have been fully removed. Try again; if it keeps failing, disconnect it in Hevy: profile settings, Apps and AI plugins."
+            : "This connection may not have been fully removed. Try again; if it keeps failing, remove the connector in your app and revoke the key on Hevy's Developer page: https://hevy.com/settings?developer",
         );
       }
     },
@@ -335,6 +391,7 @@ export function buildServer(ctx: ToolContext): McpServer {
         const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId);
         log("user.disconnected", { userId, revoked, keysForgotten, scope: "everywhere" });
         const inviteNote = ctx.env.MCP_INVITE_CODE ? " You will need an invite link to reconnect." : "";
+        if (signedIn) return `Disconnected everywhere. Removed ${revoked} app connection(s), and deleted the Hevy sign-in and any key stored for this account.${inviteNote} To take this server off Hevy's own list too: Hevy's profile settings, Apps and AI plugins. Reconnect anytime: ${ctx.origin}/start`;
         return `Disconnected everywhere. Removed ${revoked} app connection(s). This server deleted every stored key for this Hevy account and forgot it.${inviteNote} To stop the key everywhere, also revoke it on Hevy's Developer page: https://hevy.com/settings?developer. Reconnect anytime: ${ctx.origin}/start`;
       }
       if (connection_id && connection_id !== ctx.grant?.id) {
@@ -343,7 +400,7 @@ export function buildServer(ctx: ToolContext): McpServer {
         if ((await ctx.env.OAUTH_KV.get(`grant:${userId}:${connection_id}`)) === null) {
           return errorResult("No connection with that id on this Hevy account. Run list_connections and use one of its connection ids.");
         }
-        await ctx.env.OAUTH_PROVIDER.revokeGrant(connection_id, userId);
+        await revokeOne(ctx.env, userId, connection_id);
         log("user.disconnected", { userId, scope: "other", client: ctx.props.client });
         return `Disconnected connection …${connection_id.slice(-6)}. This app's own connection is untouched.`;
       }
@@ -357,6 +414,7 @@ export function buildServer(ctx: ToolContext): McpServer {
       // at the origin at once. A failure between the two leaves the
       // security-relevant half done, since /mcp refuses tokens whose grant is
       // gone. The edge cache can still honour the old token for up to a minute.
+      if (isSignIn(ctx.props)) await leaveDesk(ctx.env, userId, ctx.props.link.id);
       await ctx.env.OAUTH_PROVIDER.revokeGrant(ctx.grant.id, userId);
       await ctx.env.OAUTH_KV.delete(ctx.grant.tokenKey);
       log("user.disconnected", { userId, scope: "app", client: ctx.props.client });
@@ -371,17 +429,18 @@ export function buildServer(ctx: ToolContext): McpServer {
     "List every app connected to this Hevy account on this server: the app, read or read + write, when it connected, and its connection id (for disconnect). Reconnecting an app adds a connection and leaves the older one until it expires (a year) or is disconnected. A connection made in the last minute may not show yet.",
     {},
     async () => {
-      const connections: { connection_id: string; app: string; access: string; connected_at: string | null; this_app: boolean }[] = [];
+      const connections: { connection_id: string; app: string; access: string; connected_with: string; connected_at: string | null; this_app: boolean }[] = [];
       let cursor: string | undefined;
       do {
         const page = await ctx.env.OAUTH_PROVIDER.listUserGrants(ctx.props.hevyUserId, { cursor });
         for (const g of page.items) {
-          const meta = (g.metadata ?? {}) as { client?: string; canWrite?: boolean; connectedAt?: string | number };
+          const meta = (g.metadata ?? {}) as { client?: string; canWrite?: boolean; keyFingerprint?: string; connectedAt?: string | number };
           const at = typeof meta.connectedAt === "number" ? new Date(meta.connectedAt * 1000).toISOString() : meta.connectedAt;
           connections.push({
             connection_id: g.id,
             app: meta.client ?? g.clientId,
             access: meta.canWrite ? "read + write" : "read only",
+            connected_with: meta.keyFingerprint === SIGNED_IN ? "sign-in with Hevy" : "a Hevy API key",
             connected_at: at ?? (g.createdAt ? new Date(g.createdAt * 1000).toISOString() : null),
             this_app: g.id === ctx.grant?.id,
           });
@@ -526,7 +585,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     ({ since, page, pageSize }, hevy) => hevy.getWorkoutEvents({ since: since ?? "1970-01-01T00:00:00Z", page: page ?? 1, pageSize: pageSize ?? 5 }),
   );
 
-  reg(
+  if (measures) reg(
     server,
     ctx,
     "get_body_measurements",
@@ -535,7 +594,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     ({ page, pageSize }, hevy) => hevy.getBodyMeasurements({ page: page ?? 1, pageSize: pageSize ?? 10 }),
   );
 
-  reg(
+  if (measures) reg(
     server,
     ctx,
     "get_body_measurement",
@@ -657,6 +716,8 @@ export function buildServer(ctx: ToolContext): McpServer {
     },
     (e, hevy) => hevy.createExerciseTemplate(e),
   );
+
+  if (!measures) return server;
 
   const cm = (what: string) => z.number().nullable().optional().describe(`${what}, in centimetres.`);
   // Hevy returns these seven without the unit suffix (get_body_measurement),

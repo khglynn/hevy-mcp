@@ -28,6 +28,27 @@ export class HevyError extends Error {
   }
 }
 
+/**
+ * How a call proves who it is for: a pasted key, sent as `api-key`, or a sign-in
+ * with Hevy, whose tokens last an hour and come from the person's desk.
+ */
+export interface HevySignIn {
+  /** A token for this call, or a HevySignInError. `refused`: the one Hevy has just turned away. */
+  token(call: { write: boolean; path: string }, refused?: string): Promise<string>;
+}
+export type HevyAuth = string | HevySignIn;
+
+/** The desk gave no token, so Hevy was never asked and nothing was changed. */
+export class HevySignInError extends Error {
+  why: "gone" | "away" | "read-only" | "measures";
+
+  constructor(why: HevySignInError["why"]) {
+    super(`no token: ${why}`);
+    this.name = "HevySignInError";
+    this.why = why;
+  }
+}
+
 export interface HevyUser {
   id: string;
   name: string;
@@ -38,8 +59,8 @@ export interface HevyUser {
  * Prove a key is real by asking Hevy who it belongs to. One request, no
  * retries: a 401 here means "Hevy rejected the key", and that is the answer.
  */
-export async function validateHevyKey(apiKey: string): Promise<HevyUser> {
-  const res = await fetch(`${BASE}/user/info`, { headers: { "api-key": apiKey }, signal: AbortSignal.timeout(10_000) });
+export async function validateHevyKey(apiKey: string, base = BASE): Promise<HevyUser> {
+  const res = await fetch(`${base}/user/info`, { headers: { "api-key": apiKey }, signal: AbortSignal.timeout(10_000) });
   const text = await res.text();
   if (!res.ok) throw new HevyError(res.status, text);
   let data: Partial<HevyUser> | undefined;
@@ -100,12 +121,14 @@ export interface TemplateSearchResult {
 
 export class HevyClient {
   private deadline = Date.now() + CALL_DEADLINE_MS;
-  private apiKey: string;
+  private auth: HevyAuth;
   private cache?: TemplateCache;
+  private base: string;
 
-  constructor(apiKey: string, cache?: TemplateCache) {
-    this.apiKey = apiKey;
+  constructor(auth: HevyAuth, cache?: TemplateCache, base = BASE) {
+    this.auth = auth;
     this.cache = cache;
+    this.base = base;
   }
 
   private async request(
@@ -113,12 +136,16 @@ export class HevyClient {
     path: string,
     opts: { query?: Query; body?: unknown } = {},
   ): Promise<any> {
-    const url = new URL(BASE + path);
+    const url = new URL(this.base + path);
     for (const [k, v] of Object.entries(opts.query ?? {})) {
       if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
     }
 
-    const headers: Record<string, string> = { "api-key": this.apiKey };
+    const headers: Record<string, string> = {};
+    const signIn = typeof this.auth === "string" ? null : this.auth;
+    let token = "";
+    let refused: string | undefined;
+    if (typeof this.auth === "string") headers["api-key"] = this.auth;
     let body: string | undefined;
     if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -128,7 +155,20 @@ export class HevyClient {
     const maxAttempts = 4;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (Date.now() > this.deadline) throw new HevyError(429, "Rate limited: call budget exhausted");
+      if (signIn) {
+        token = await signIn.token({ write: method !== "GET", path }, refused);
+        headers.authorization = `Bearer ${token}`;
+      }
       const res = await fetch(url.toString(), { method, headers, body, signal: AbortSignal.timeout(PER_REQUEST_TIMEOUT_MS) });
+
+      // A token Hevy turned away did nothing, so the same call is safe once more
+      // with a fresh one. Asking for that is also how a sign-in cut off in Hevy's
+      // own settings is found out.
+      if (res.status === 401 && signIn && refused === undefined) {
+        await res.body?.cancel();
+        refused = token;
+        continue;
+      }
 
       if (res.status === 429 && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get("retry-after"));

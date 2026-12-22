@@ -3,6 +3,8 @@
 // Runtime types generated with workerd@1.20260831.1 2026-08-15 global_fetch_strictly_public,nodejs_compat
 interface __BaseEnv_Env {
 	OAUTH_KV: KVNamespace;
+	HEVY_DESK: DurableObjectNamespace;
+	HEVY_CARRIED: DurableObjectNamespace;
 	APPROVE_RL: RateLimit;
 	ADMIN_RL: RateLimit;
 	REGISTER_RL: RateLimit;

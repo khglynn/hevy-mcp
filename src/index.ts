@@ -13,10 +13,22 @@ import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { identifyClient } from "./clients";
 import pages from "./pages";
-import { buildServer, isHevyProps } from "./mcp";
-import { type AppEnv, clientIp, log, sha256Hex } from "./util";
+import { buildServer, isHevyProps, isSignIn } from "./mcp";
+import { type AppEnv, clientIp, deskOf, log, revokeOne, sha256Hex } from "./util";
+
+export { HevyCarried, HevyDesk } from "./desk";
 
 const DAY = 24 * 60 * 60;
+
+/** The connection is over: an HTTP 401 is what makes the app offer to connect again. */
+const disconnected = (origin: string) =>
+  new Response(JSON.stringify({ error: "invalid_token", error_description: "This connection was disconnected. Reconnect the connector." }), {
+    status: 401,
+    headers: {
+      "content-type": "application/json",
+      "www-authenticate": `Bearer error="invalid_token", error_description="connection revoked", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+    },
+  });
 
 /**
  * Authenticated /mcp requests. The provider has already validated the bearer
@@ -31,7 +43,7 @@ const api = {
     if (!isHevyProps(props)) {
       log("mcp.reconnect_required", { reason: props && typeof props === "object" ? "props_shape" : "no_props" });
       return new Response(
-        JSON.stringify({ error: "invalid_token", error_description: "Reconnect this connector and paste your Hevy API key." }),
+        JSON.stringify({ error: "invalid_token", error_description: "Reconnect this connector to Hevy." }),
         {
           status: 401,
           headers: {
@@ -61,16 +73,15 @@ const api = {
     // seven days. One extra read closes that: no grant, no service.
     if (grant && (await env.OAUTH_KV.get(`grant:${props.hevyUserId}:${grant.id}`)) === null) {
       log("mcp.reconnect_required", { reason: "grant_revoked" });
-      return new Response(
-        JSON.stringify({ error: "invalid_token", error_description: "This connection was disconnected. Reconnect the connector." }),
-        {
-          status: 401,
-          headers: {
-            "content-type": "application/json",
-            "www-authenticate": `Bearer error="invalid_token", error_description="connection revoked", resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
-          },
-        },
-      );
+      return disconnected(origin);
+    }
+    // The same question of the desk, for someone who signed in with Hevy: a link
+    // that has gone (disconnected here, or cut off in Hevy's own settings) is a
+    // 401 at once, with none of KV's lag.
+    if (isSignIn(props) && !(await deskOf(env, props.hevyUserId).standing({ id: props.link.id, hash: await sha256Hex(props.link.secret) })).on) {
+      log("mcp.reconnect_required", { reason: "link_gone" });
+      if (grant) ctx.waitUntil(revokeOne(env, props.hevyUserId, grant.id).catch(() => {}));
+      return disconnected(origin);
     }
     const handler = createMcpHandler(() => buildServer({ env, props, origin, grant }), {
       route: "/mcp",
