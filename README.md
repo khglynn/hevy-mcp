@@ -47,7 +47,7 @@ Write the owner token down now — Cloudflare will not show it again.
 
 **Set your name.** The connect and privacy pages tell people who is holding their key ("a server run by …"). Until `OPERATOR_NAME` is set they say "the person who runs this server". It is set as a secret only so it survives deploys and stays out of the repo.
 
-**Your icon.** `src/favicon.ts` holds a 128×128 PNG as a base64 string; replace `FAVICON_PNG_B64` with your own (`base64 < icon.png | tr -d '\n'`). It is the browser-tab icon, the OAuth `logo_uri`, and the MCP server icon; leave it and you ship someone else's mark.
+**Your icon.** `src/favicon.ts` holds two PNGs as base64 strings; replace both with your own (`base64 < icon.png | tr -d '\n'`). `FAVICON_PNG_B64` (256×256, see-through round the mark) is the browser-tab icon, the OAuth `logo_uri`, and the MCP server icon. `TOUCH_PNG_B64` (180×180, solid to the edges) is the iPhone home screen icon. Leave them and you ship someone else's mark.
 
 Then send people `https://<your-host>/start`.
 
@@ -58,13 +58,13 @@ Optional: set the repository variable `CANARY_BASE` to your origin for the weekl
 Local development:
 
 ```bash
-cp .dev.vars.example .dev.vars   # fill in any values
+printf 'OWNER_TOKEN=local\nMCP_INVITE_CODE=local\n' > .dev.vars   # all optional; wrangler.jsonc's top comment lists them
 npm run dev                      # http://localhost:8787
 npm run type-check
 INVITE=<value from .dev.vars> OWNER_TOKEN=<value> HEVY_API_KEY=<your key> npm run test:smoke
 ```
 
-The smoke test runs 58 checks (it prints the count it ran) against the dev server, including a full OAuth code exchange, a token refresh, MCP `initialize`, `tools/list` for read-only and write grants, one real Hevy call, and revocation. Without `HEVY_API_KEY` it stops after the unauthenticated checks (the count it prints), which is what CI runs on every push.
+The smoke test (it prints how many checks it ran) covers, against the dev server, a full OAuth code exchange, a token refresh, MCP `initialize`, `tools/list` for read-only and write grants, one real Hevy call, and revocation. Without `HEVY_API_KEY` it stops after the unauthenticated checks (the count it prints), which is what CI runs on every push.
 
 ## How it works
 
@@ -78,9 +78,9 @@ Claude ──token──▶ /mcp ──▶ fresh McpServer per request ──▶
 - **The key is the credential.** `@cloudflare/workers-oauth-provider` encrypts grant props with the access token as key material. A stored grant is unreadable without a live token.
 - **Only known clients get the key form.** Redirect URIs are allowlisted (claude.ai, claude.com, chatgpt.com, loopback for Claude Code, Cursor) at `/authorize` and at `/register`. Anything else sees a refusal, not a key field.
 - **Throttled, and optionally gated.** Failed connection attempts are counted per IP and rate-limited; with `MCP_INVITE_CODE` set, a key reaches Hevy for validation only when the caller holds the invite or presents a key this server has seen before.
-- **A dead key heals itself.** If Hevy answers 401 to a tool call, the server revokes that person's grants and explains; the client's next request gets HTTP 401 and re-runs OAuth.
+- **A dead key heals itself.** If Hevy answers 401 to a tool call, the server revokes the grants using that key and explains; the client's next request gets HTTP 401 and re-runs OAuth.
 - **Tokens:** 7-day access, refreshed silently; the connection itself lasts a year from the day of connecting (the refresh clock does not slide), then the person pastes their key again. S256 PKCE only.
-- **Writes are opt-in.** The eight write tools exist only on grants where the box was ticked.
+- **Writes are opt-in.** The write tools exist only on grants where the box was ticked.
 
 ## Tools
 
@@ -98,12 +98,12 @@ Claude ──token──▶ /mcp ──▶ fresh McpServer per request ──▶
 ## Clients
 
 - **Claude** (web, desktop, Claude Code, mobile once added elsewhere): all plans, Free limited to one custom connector; Team and Enterprise need an Owner to add it.
-- **ChatGPT (web):** Business, Enterprise and Edu support full MCP including writes; Pro gets read-only MCP in Developer Mode; Plus is not currently supported for custom MCP servers. Platform limits, not this server's.
+- **ChatGPT (web):** Business, Enterprise and Edu support custom MCP servers, writes included. OpenAI's help article names no personal plan (checked December 2026). Platform limits, not this server's.
 - **Cursor:** works via its own OAuth callback.
 
 ## Limits and honesty
 
-- Hevy's API is unofficial: Pro-only, undocumented rate limits (the client backs off on 429), no delete endpoints, and Hevy says it may change or withdraw it.
+- Hevy's API (https://developers.hevy.com) needs Hevy Pro for a key, has rate limits (past one, tools say so and you wait a few minutes), and can't delete workouts, routines or measurements. Its terms let Hevy restrict or suspend access.
 - This is a personal project. No support promised. The privacy statement is [PRIVACY.md](./PRIVACY.md).
 
 MIT © Kevin HG. Prior art worth knowing: [chrisdoc/hevy-mcp](https://github.com/chrisdoc/hevy-mcp), a larger project with a local install and its own hosted endpoint.

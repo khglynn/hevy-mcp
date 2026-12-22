@@ -4,8 +4,8 @@
  * Three realities this client handles so the tools don't have to:
  *  - Pagination: every list endpoint caps `pageSize` at 10 (except exercise
  *    templates at 100). `paginate()` loops pages up to a safety cap.
- *  - Rate limiting: Hevy returns 429 with an undocumented, low ceiling.
- *    `request()` retries with backoff (honoring Retry-After when present).
+ *  - Rate limiting: over one of Hevy's limits (AGENTS.md, Hevy API realities)
+ *    it answers 429; `request()` retries with backoff, briefly.
  *  - Template search is the most-called tool and reads the whole template
  *    list (one upstream request per 100 templates), so the list is cached
  *    per user in KV.
