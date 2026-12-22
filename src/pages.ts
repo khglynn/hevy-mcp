@@ -1,6 +1,7 @@
 /**
  * Every page a person sees: /start (the link the operator sends), /authorize and
- * /approve (the OAuth consent step where they paste their own Hevy key),
+ * /approve (the OAuth consent step where they paste their own Hevy key, unless
+ * this deployment lets them sign in with Hevy: signin-pages.ts),
  * /privacy, and /admin (owner only). workers-oauth-provider owns the actual
  * OAuth endpoints (/token, /register); this app only renders the login step
  * and completes the grant.
@@ -24,6 +25,7 @@ import { html } from "hono/html";
 import { type ClientLabel, describeClient, identifyClient } from "./clients";
 import { faviconPngBytes, touchPngBytes } from "./favicon";
 import { layout } from "./layout";
+import { mountSignIn, signInOffered, signInPage } from "./signin-pages";
 import { ogPngBytes } from "./og-image";
 import { HevyError, validateHevyKey } from "./hevy";
 import { PROPS_VERSION } from "./mcp";
@@ -41,6 +43,8 @@ import {
   operatorName,
   randomToken,
   forgetPerson,
+  hevyApi,
+  revokeOne,
   sha256Hex,
   tipUrl,
 } from "./util";
@@ -277,6 +281,13 @@ app.get("/preview/connect", (c) => {
   );
 });
 
+/** No invite is asked for here, or this browser holds the current one. */
+function invited(c: Context<{ Bindings: AppEnv; Variables: Vars }>): boolean {
+  if (!c.env.MCP_INVITE_CODE) return true;
+  const held = getCookie(c.req.raw, INVITE_COOKIE);
+  return !!held && constantTimeEqual(held, c.env.MCP_INVITE_CODE);
+}
+
 app.get("/authorize", async (c) => {
   const origin = new URL(c.req.url).origin;
   let req: AuthRequest;
@@ -291,10 +302,13 @@ app.get("/authorize", async (c) => {
     log("authorize.unknown_client", { clientId: req.clientId, redirectUri: req.redirectUri });
     return c.html(refusalPage(operatorName(c.env)), 403);
   }
-  const inviteCookie = getCookie(c.req.raw, INVITE_COOKIE);
-  const inviteRequired = !!c.env.MCP_INVITE_CODE;
-  const haveInvite = !!(inviteRequired && inviteCookie && constantTimeEqual(inviteCookie, c.env.MCP_INVITE_CODE as string));
-  return c.html(connectPage({ origin, client, req, showInvite: inviteRequired && !haveInvite, operator: operatorName(c.env), nonce: c.get("nonce") }));
+  // Signing in with Hevy, when this deployment has an app there. The key form
+  // stays for whoever asks for it, and for somebody who still owes an invite.
+  if (signInOffered(c) && invited(c) && !c.req.query("hevy_key")) {
+    const page = await signInPage(c, client);
+    if (page) return page;
+  }
+  return c.html(connectPage({ origin, client, req, showInvite: !invited(c), operator: operatorName(c.env), nonce: c.get("nonce") }));
 });
 
 // ---------- /approve — validate, then complete the grant ----------
@@ -313,7 +327,7 @@ async function bumpFails(env: AppEnv, key: string): Promise<void> {
   await env.OAUTH_KV.put(key, String(n), { expirationTtl: 60 * 60 });
 }
 
-function successPage(name: string, redirectTo: string, canWrite: boolean, client: string, operator: string, tip: string | null) {
+function successPage(name: string, redirectTo: string, canWrite: boolean, client: string, operator: string, tip: string | null, skin?: "pipes") {
   return layout(
     html`<meta http-equiv="refresh" content="4;url=${redirectTo}" />
       <div class="stamp">Connected</div>
@@ -323,8 +337,18 @@ function successPage(name: string, redirectTo: string, canWrite: boolean, client
       ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}`,
     "Connected",
     "connected",
+    undefined,
+    skin,
   );
 }
+
+mountSignIn(app, {
+  successPage,
+  refusalPage,
+  invited,
+  tip: tipUrl,
+  throttled: async (c) => !(await rateLimit(c.env.APPROVE_RL, clientIp(c.req.raw))).success,
+});
 
 app.post("/approve", async (c) => {
   const origin = new URL(c.req.url).origin;
@@ -417,7 +441,7 @@ app.post("/approve", async (c) => {
   // else is Hevy's problem or ours and must not read as "your key is wrong".
   let user;
   try {
-    user = await validateHevyKey(key);
+    user = await validateHevyKey(key, hevyApi(c.env));
   } catch (e) {
     const status = e instanceof HevyError ? e.status : 0;
     if (status === 401) await bumpFails(c.env, failKey);
@@ -604,7 +628,7 @@ app.post("/admin/revoke", async (c) => {
   const userId = String(body.userId ?? "");
   const grantId = String(body.grantId ?? "");
   if (userId && grantId) {
-    await c.env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
+    await revokeOne(c.env, userId, grantId);
     log("admin.revoked", { userId, grantId });
   }
   return c.redirect("/admin");

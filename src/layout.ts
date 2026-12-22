@@ -1,5 +1,5 @@
 /** The frame every page is drawn in: head, link-preview tags, and the one stylesheet. */
-import { html } from "hono/html";
+import { html, raw } from "hono/html";
 import { FAVICON_SIZE } from "./favicon";
 import { OG_HEIGHT, OG_WIDTH } from "./og-image";
 
@@ -20,18 +20,65 @@ const shareTags = (title: string, share: ShareMeta) => html`<meta property="og:t
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="description" content="${share.description}" />`;
 
-export const layout = (body: unknown, title: string, page: string, share?: ShareMeta) => html`<!doctype html>
+/**
+ * The look of signing in with Hevy: hot pink, near-black, and copper pipe down the
+ * wall, after the MCP page on the operator's own workout site. Laid over the
+ * sheet below, so the bones (sizes, focus, forms) are shared. Nothing is said by
+ * colour alone: what's chosen has the browser's own mark and a heavier frame.
+ */
+const COPPER = "#1c0408 0 6%, #7c2a10 7%, #d2682f 24%, #ffc79c 36%, #ffe3cb 40%, #ffc79c 44%, #d2682f 60%, #7c2a10 88%, #1c0408 94%";
+const PIPES = `
+  :root { --iron: #ff2f8e; --plate: #ffc79c; --plate-2: #ffc79c; --edge: #1c0408; --chalk: #1c0408; --ash: #1c0408; --tape: #1c0408; --tape-ink: #fff; --fault: #1c0408; color-scheme: light; }
+  body { background: #ff2f8e; font-weight: 500; }
+  main { position: relative; padding: 34px 20px 64px 62px; max-width: 620px; min-height: 100vh; }
+  main::before { content: ""; position: absolute; left: 16px; top: 0; bottom: 0; width: 26px; background: linear-gradient(90deg, ${COPPER}); }
+  main::after { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 38px; background: linear-gradient(90deg, ${COPPER}); -webkit-mask: linear-gradient(transparent 74px, #000 74px 82px, transparent 82px 85px, #000 85px 93px, transparent 93px) 0 0 / 100% 236px; mask: linear-gradient(transparent 74px, #000 74px 82px, transparent 82px 85px, #000 85px 93px, transparent 93px) 0 0 / 100% 236px; }
+  h1 { font-style: italic; font-weight: 900; font-size: clamp(46px, 14vw, 76px); line-height: .88; margin: 0 0 16px; }
+  .lede { font-family: "Barlow Condensed", sans-serif; font-style: italic; font-weight: 900; font-size: clamp(24px, 6.8vw, 31px); line-height: 1.04; max-width: 22em; }
+  a, a:hover { color: #1c0408; text-decoration-color: #1c0408; text-decoration-thickness: 2px; }
+  legend, label { color: #1c0408; }
+  legend { font-style: italic; font-weight: 900; font-size: 25px; letter-spacing: 0; line-height: 1; margin-bottom: 10px; }
+  fieldset { margin-top: 26px; min-width: 0; }
+  .opt { background: linear-gradient(170deg, #ffe3cb, #ffc79c 40%, #f0a878); color: #1c0408; border: 2px solid #1c0408; border-radius: 12px; padding: 14px; margin-bottom: 10px; font-weight: 700; font-size: 18px; }
+  .opt:has(input:checked) { box-shadow: 0 0 0 3px #1c0408; border-color: #1c0408; }
+  .opt small { color: #1c0408; font-size: 15px; font-weight: 500; line-height: 1.38; margin-top: 3px; }
+  .opt input { accent-color: #1c0408; width: 20px; height: 20px; margin: 2px 0 0; }
+  .opt input:focus-visible { outline: 3px solid #1c0408; outline-offset: 2px; }
+  .btn.wide { min-height: 66px; border: 3px solid #1c0408; border-radius: 40px; background: linear-gradient(#ffd9bb, #ffb27c 12%, #e8622a 34%, #d9531f 70%, #ffb27c 96%); color: #1c0408; font-style: italic; font-weight: 900; font-size: 27px; letter-spacing: 0; box-shadow: 0 4px 0 #1c0408; }
+  .btn.wide:hover { color: #1c0408; }
+  .btn.wide:active { transform: translateY(3px); box-shadow: 0 1px 0 #1c0408; }
+  .btn:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 4px solid #1c0408; outline-offset: 3px; }
+  .after { margin-top: 20px; font-size: 16px; }
+  .fine { color: #1c0408; font-size: 16px; }
+  input[type=text] { background: #fff4ea; color: #1c0408; border: 2px solid #1c0408; border-radius: 10px; font-size: 24px; padding: 14px; }
+  details { margin-top: 22px; }
+  summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; font-family: "Barlow Condensed", sans-serif; font-style: italic; font-weight: 900; font-size: 23px; line-height: 1; text-transform: uppercase; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; font-style: normal; font-size: 34px; }
+  details[open] summary::after { content: "\\2013"; }
+  .other { margin-top: 6px; }
+  .other a { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; }
+  .banner { border-width: 2px; border-radius: 12px; font-weight: 600; font-size: 16px; }
+  .banner.err { background: #fff4ea; color: #1c0408; border-color: #1c0408; margin: 0 0 18px; }
+  .number { font-family: "Barlow Condensed", sans-serif; font-weight: 900; font-size: clamp(76px, 24vw, 130px); line-height: 1; margin: 22px 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .strip { border-top: 2px solid #1c0408; margin-top: 26px; }
+  .strip p, .tip, .tip a { color: #1c0408; font-size: 15px; }
+  .stamp { color: #1c0408; font-style: italic; font-weight: 900; font-size: clamp(56px, 17vw, 110px); }
+  @media (max-width: 340px) { main { padding-left: 52px; padding-right: 14px; } }
+`;
+
+export const layout = (body: unknown, title: string, page: string, share?: ShareMeta, skin?: "pipes") => html`<!doctype html>
   <html lang="en">
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <meta name="theme-color" content="#0b0d11" />
+      <meta name="theme-color" content="${skin ? "#ff2f8e" : "#0b0d11"}" />
       <title>${title}</title>
       <link rel="icon" href="/favicon.png" type="image/png" sizes="${FAVICON_SIZE}x${FAVICON_SIZE}" />
       <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
       ${share ? shareTags(title, share) : ""}
       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@400;500;600&display=swap" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:${skin ? "ital,wght@0,700;0,800;0,900;1,900" : "wght@700;800"}&family=Barlow:wght@400;500;600${skin ? ";700" : ""}&display=swap" />
       <style>
         :root {
           --iron: #0b0d11; --plate: #14181e; --plate-2: #1b2028; --edge: #262d36;
@@ -115,6 +162,7 @@ export const layout = (body: unknown, title: string, page: string, share?: Share
         @media (prefers-reduced-motion: no-preference) { .btn, .copy, .opt { transition: filter .15s, border-color .15s, color .15s, box-shadow .15s; } }
         @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px 1fr; gap: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
       </style>
+      ${skin ? raw(`<style>${PIPES}</style>`) : ""}
     </head>
     <body>
       <main data-page="${page}">${body}</main>
