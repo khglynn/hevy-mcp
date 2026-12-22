@@ -39,4 +39,4 @@ Keep the card under about 100 KB; the whole Worker bundle ships on every request
 
 ## What the connector card in Claude shows
 
-Claude's connector list reads the icon from the OAuth discovery metadata (`logo_uri`, injected in `src/index.ts`). Where it instead shows the parent domain's favicon, that is the host's choice, not something this server can override; see the self-hosted-mcps `LESSONS.md` entry from 2026-09-01.
+Claude shows the parent domain's site icon, not anything this server declares (`AGENTS.md`, Icon). `logo_uri` (injected in `src/index.ts`) stays for hosts that read it.
