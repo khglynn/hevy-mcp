@@ -22,7 +22,7 @@ import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import { type ClientLabel, describeClient, identifyClient } from "./clients";
-import { FAVICON_SIZE, faviconPngBytes } from "./favicon";
+import { FAVICON_SIZE, faviconPngBytes, touchPngBytes } from "./favicon";
 import { OG_HEIGHT, OG_WIDTH, ogPngBytes } from "./og-image";
 import { HevyError, validateHevyKey } from "./hevy";
 import { PROPS_VERSION } from "./mcp";
@@ -194,10 +194,10 @@ app.get("/favicon.ico", (c) =>
   c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/apple-touch-icon.png", (c) =>
-  c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
+  c.body(touchPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/apple-touch-icon-precomposed.png", (c) =>
-  c.body(faviconPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
+  c.body(touchPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 app.get("/og.png", (c) =>
   c.body(ogPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
@@ -242,7 +242,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
       </ol>
 
       <section class="strip">
-        <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT (full access on Business, Enterprise, and Edu; read-only on Pro) and Cursor: add the same address in that app.</p>
+        <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT on the web (Business, Enterprise, and Edu plans) and Cursor: add the same address in that app.</p>
         <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
         ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
       </section>
@@ -293,7 +293,7 @@ app.get("/privacy", (c) => {
         <h2 style="margin-top:28px">How long</h2>
         <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again. Disconnecting deletes everything sooner.</p>
         <h2 style="margin-top:28px">Who can read it</h2>
-        <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy's developer access is unofficial: Hevy may change or remove it.</p>
+        <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.</p>
         <h2 style="margin-top:28px">Leaving</h2>
         <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app, delete the stored key, and forget you.</p>
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>

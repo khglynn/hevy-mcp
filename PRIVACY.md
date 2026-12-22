@@ -1,6 +1,6 @@
 # What this server keeps
 
-*Last updated 2026-09-02. The page served at `/privacy` on every deployment carries this text with the operator's name filled in.*
+*Last updated 2026-12-22. The page served at `/privacy` on every deployment carries this text with the operator's name filled in.*
 
 **Your Hevy API key.** Stored encrypted in Cloudflare. Only your connected app can unlock it, and only while a request is on its way to Hevy. It is never logged and never stored in the clear.
 
@@ -14,7 +14,7 @@ One year from the day you connect, however often you use it. Your app refreshes 
 
 ## Who can read it
 
-The person running this server could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy's developer access is unofficial: Hevy may change or remove it.
+The person running this server could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.
 
 ## Leaving
 

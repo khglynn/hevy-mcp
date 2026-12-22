@@ -4,8 +4,8 @@
  * Three realities this client handles so the tools don't have to:
  *  - Pagination: every list endpoint caps `pageSize` at 10 (except exercise
  *    templates at 100). `paginate()` loops pages up to a safety cap.
- *  - Rate limiting: Hevy returns 429 with an undocumented, low ceiling.
- *    `request()` retries with backoff (honoring Retry-After when present).
+ *  - Rate limiting: over one of Hevy's limits (AGENTS.md, Hevy API realities)
+ *    it answers 429; `request()` retries with backoff, briefly.
  *  - Template search is the most-called tool and reads the whole template
  *    list (one upstream request per 100 templates), so the list is cached
  *    per user in KV.
@@ -95,6 +95,22 @@ export interface TemplateSearchResult {
   note?: string;
 }
 
+/**
+ * A successful answer's body. A read must be JSON: anything else throws, so a garbled page is never
+ * taken (or cached) as a short list. A write that isn't JSON comes back as its text (trimmed): Hevy
+ * answers some writes with a bare id (createExerciseTemplate, below), and a write Hevy has saved must
+ * never read as a failure, or the caller retries and saves it again.
+ */
+export function parseBody(text: string, method = "GET"): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    if (method === "GET") throw e;
+    return text.trim();
+  }
+}
+
 export class HevyClient {
   private deadline = Date.now() + CALL_DEADLINE_MS;
   private apiKey: string;
@@ -142,7 +158,7 @@ export class HevyClient {
 
       const text = await res.text();
       if (!res.ok) throw new HevyError(res.status, text);
-      return text ? JSON.parse(text) : null;
+      return parseBody(text, method);
     }
     throw new HevyError(429, "Rate limited after retries");
   }
@@ -268,9 +284,16 @@ export class HevyClient {
       body: { routine_folder: { title } },
     });
   }
+  /**
+   * Hevy's spec says this answers `{"id": ...}`, but it answers the new template's id as bare text
+   * ("ab09c224-8…", read in the Worker's logs 2026-12-13 and 12-14). Until 2026-12-14 that bare id
+   * went to JSON.parse and the tool reported "Something went wrong" after Hevy had already saved the
+   * exercise, so each retry made another copy. Either shape now comes back as `{ id }`.
+   */
   async createExerciseTemplate(exercise: unknown) {
     const created = await this.request("POST", "/exercise_templates", { body: { exercise } });
     if (this.cache) await this.cache.kv.delete(this.cache.key);
+    if (typeof created === "string" || typeof created === "number") return { id: String(created) };
     return created;
   }
   createBodyMeasurement(measurement: unknown) {
