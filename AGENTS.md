@@ -68,11 +68,11 @@ Nothing deploys on merge: there is no deploy workflow, so production moves only 
 
 ## Testing
 
-`npm run test:two-people` is two made-up people on one server, trying to reach each other's account: swapped ids, replayed sign-ins, both at once, disconnecting, and a search for keys in every answer, log line and stored record. It needs no key and no network, takes seconds, and runs by itself after every `npm run test:smoke`, CI's included. `test/two-people-core.mjs` is the same file in ynai-mcp and trakt-mcp: change it in all three.
-
 `npm run test:unit` checks exercise search and exercise creation against a fake Hevy (no key, no wrangler; Node 22.18 or newer) and runs by itself before every `npm run test:smoke`, CI's included. `npm run test:smoke` against `wrangler dev` (more checks run locally with the invite configured than against production, which runs open; the run prints its count, and `test/smoke.mjs` has the list). **It signs in with the operator's real Hevy key, so it must only ever revoke the grants it created**: each of its two grants disconnects itself (per app) at the end and the run asserts the other survives. Never add a check that revokes by user id; until 2026-09-02 one did, and every run logged Kevin out of his live connections. With `HEVY_API_KEY` it walks the whole path: DCR, `/authorize`, `/approve`, code exchange, refresh, MCP `initialize`, `tools/list` for both grant kinds, a real Hevy read, and revocation; admin runs whenever `OWNER_TOKEN` is set. CI runs the unauthenticated subset on push (it prints the count). A weekly canary hits production discovery and the 401 via the repo variable `CANARY_BASE`; GitHub silently disables scheduled workflows after 60 days without a commit, so re-enable it from the Actions tab (or `workflow_dispatch`) when the repo has been quiet.
 
 `wrangler kv key list` returned `[]` for the live namespace while the REST API showed keys (2026-09-01). Inventory KV through the API.
+
+`npm run test:two-people` is two made-up people on one server, trying to reach each other's account: swapped ids, replayed sign-ins, both at once, disconnecting, and a search for keys in every answer, log line and stored record. It needs no key and no network, takes seconds, and runs by itself after every `npm run test:smoke`, CI's included. `test/two-people-core.mjs` is the same file in ynai-mcp and trakt-mcp: change it in all three.
 
 ## Icon
 
