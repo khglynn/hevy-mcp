@@ -15,7 +15,9 @@
     "type-check": "tsc --noEmit",
     "test:unit": "node --test test/hevy.test.mjs",
     "pretest:smoke": "npm run test:unit",
-    "test:smoke": "node test/smoke.mjs"
+    "test:smoke": "node test/smoke.mjs",
+    "posttest:smoke": "npm run test:two-people",
+    "test:two-people": "node test/two-people.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "0.10.3",

@@ -63,6 +63,9 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Cloudflare's own request log records the URL, and an invite link carries
+    // its code in the query string. The default for this is false.
+    "redact_query_string": true
   }
 }

@@ -39,6 +39,7 @@ import {
   memberKeyFor,
   operatorName,
   randomToken,
+  revokeConnection,
   forgetPerson,
   sha256Hex,
   tipUrl,
@@ -722,7 +723,7 @@ app.post("/admin/revoke", async (c) => {
   const userId = String(body.userId ?? "");
   const grantId = String(body.grantId ?? "");
   if (userId && grantId) {
-    await c.env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
+    await revokeConnection(c.env, userId, grantId);
     log("admin.revoked", { userId, grantId });
   }
   return c.redirect("/admin");
@@ -735,7 +736,7 @@ app.post("/admin/remove", async (c) => {
   const userId = String(body.userId ?? "");
   if (userId) {
     const { revoked, keysForgotten } = await forgetPerson(c.env, userId);
-    log("admin.removed", { userId, revoked, keysForgotten });
+    log("admin.removed", { userId, revoked: revoked.length, keysForgotten });
   }
   return c.redirect("/admin");
 });
