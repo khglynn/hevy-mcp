@@ -127,10 +127,14 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         /* the barbell rail: three plates for three real steps */
         .rail { list-style: none; margin: 34px 0 0; padding: 0; position: relative; }
         .rail::before { content: ""; position: absolute; left: 25px; top: 24px; bottom: 24px; width: 4px; background: var(--edge); border-radius: 2px; }
-        .step { position: relative; display: grid; grid-template-columns: 54px 1fr; gap: 18px; padding: 0 0 34px; }
+        /* minmax(0, …): a plain 1fr never gets narrower than its longest unbroken line, so the address pushed the page off a phone's side */
+        .step { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 18px; padding: 0 0 34px; }
         .step:last-child { padding-bottom: 0; }
         .plate { width: 54px; height: 54px; border-radius: 50%; background: var(--plate-2); border: 4px solid var(--tape); box-shadow: inset 0 0 0 4px var(--iron); display: grid; place-items: center; font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 24px; color: var(--chalk); position: relative; z-index: 1; }
         .step .body { padding-top: 8px; }
+
+        /* a link on a line of its own is a button to a thumb: 44px to tap, in the same place */
+        .alone { display: inline-block; padding: 10px 0; margin: -10px 0; }
 
         .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 20px; border-radius: 6px; border: 0; background: var(--tape); color: var(--tape-ink); font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 19px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
         .btn:hover { filter: brightness(1.08); }
@@ -140,8 +144,10 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .btn.wide { width: 100%; padding: 16px; font-size: 22px; margin-top: 20px; }
         .btn[disabled] { opacity: .6; cursor: default; }
 
-        .url { display: flex; gap: 8px; align-items: stretch; margin: 12px 0 10px; }
-        .url code { flex: 1; background: var(--iron); border: 1px solid var(--edge); border-radius: 6px; padding: 12px 14px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 16px; overflow-x: auto; white-space: nowrap; color: var(--chalk); }
+        /* The address and Copy share a row while both fit; on a phone Copy drops under it, full width. Too long for one line, it breaks at the <wbr> */
+        .url { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 12px 0 10px; }
+        .url code { flex: 999 1 auto; min-width: 0; background: var(--iron); border: 1px solid var(--edge); border-radius: 6px; padding: 12px 14px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 16px; overflow-wrap: anywhere; color: var(--chalk); }
+        .url .copy { flex: 1 0 auto; min-height: 44px; }
         .copy { background: var(--plate-2); border: 1px solid var(--edge); color: var(--chalk); border-radius: 6px; padding: 0 16px; cursor: pointer; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; }
         .copy:hover { border-color: var(--tape); color: var(--tape); }
 
@@ -168,7 +174,7 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .strip { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--edge); }
         .strip p { color: var(--ash); font-size: 15px; max-width: none; }
         .strip a { white-space: nowrap; }
-        sup a { text-decoration: none; color: var(--tape); font-weight: 700; }
+        sup a { text-decoration: none; color: var(--tape); font-weight: 700; padding: 14px 18px; margin: -14px -18px; }
         .preview { margin: 0 0 18px; }
         .tip { margin-top: 8px; color: var(--ash); font-size: 15px; }
         .tip a { color: var(--ash); text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -179,7 +185,7 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .small { font-size: 13px; color: var(--ash); font-family: ui-monospace, Menlo, monospace; }
         .stamp { font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: clamp(64px, 14vw, 110px); line-height: .9; text-transform: uppercase; color: var(--tape); margin: 0 0 8px; }
         @media (prefers-reduced-motion: no-preference) { .btn, .copy, .opt { transition: filter .15s, border-color .15s, color .15s, box-shadow .15s; } }
-        @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px 1fr; gap: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
+        @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px minmax(0, 1fr); gap: 14px; } .btn { padding-inline: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
       </style>
     </head>
     <body>
@@ -221,7 +227,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
           <div class="body">
             <h2>Copy your Hevy key</h2>
             <p>On Hevy's website, go to Settings → <b>Developer</b>. Copy the key next to Revoke. It stays there until you revoke it.</p>
-            <a class="btn ghost" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page ↗</a>
+            <a class="btn ghost" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page&nbsp;↗</a>
           </div>
         </li>
         <li class="step">
@@ -229,7 +235,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
           <div class="body">
             <h2>Add the connector to Claude</h2>
             <p>In Claude, go to <b>Customize → Connectors → + → Add custom connector</b>. Paste the address below. Claude fills in the sign-in settings; keep the defaults and continue.</p>
-            <div class="url"><code id="mcpurl">${origin}/mcp</code><button class="copy" id="copy" type="button">Copy</button></div>
+            <div class="url"><code id="mcpurl">${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button">Copy</button></div>
             <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
           </div>
         </li>
@@ -300,7 +306,7 @@ app.get("/privacy", (c) => {
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
-          <p><a href="/start">← Back to the start page</a></p>
+          <p><a class="alone" href="/start">← Back to the start page</a></p>
           ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
         </section>`,
       "What this server keeps",
@@ -339,7 +345,7 @@ function connectPage(o: ConnectPageOpts) {
                  autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required />
           <button type="button" id="toggle" class="toggle" aria-label="Hide key">Hide</button>
         </div>
-        <p class="fine" style="margin-top:8px">On Hevy's website, go to Settings → Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page ↗</a></p>
+        <p class="fine" style="margin-top:8px">On Hevy's website, go to Settings → Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page&nbsp;↗</a></p>
         ${o.showInvite
           ? html`<label for="invite">Invite code</label>
               <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
