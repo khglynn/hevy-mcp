@@ -16,7 +16,7 @@
     "test:unit": "node --test test/hevy.test.mjs",
     "pretest:smoke": "npm run test:unit",
     "test:smoke": "node test/smoke.mjs",
-    "posttest:smoke": "npm run test:two-people",
+    "posttest:smoke": "node test/two-people.mjs",
     "test:two-people": "node test/two-people.mjs"
   },
   "dependencies": {

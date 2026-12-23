@@ -2,9 +2,9 @@
  * Two people, one server: can either ever reach the other's account?
  *
  * The same file sits in trakt-mcp, ynai (mcp/) and hevy-mcp, which grew from
- * one template: a hole in one is probably in all three, so all three face the
- * same attempts. Change it in one, copy it to the others. What differs per
- * service (its pages, its upstream) is the adapter in two-people.mjs.
+ * one template, so all three face the same attempts. Change it in one, copy it
+ * to the others. What differs per service (its pages, its upstream) is the
+ * adapter in two-people.mjs.
  *
  * The Worker is the real one, run by wrangler's own test harness. Two things
  * make this more than a second smoke test: every request the Worker sends out

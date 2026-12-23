@@ -66,6 +66,8 @@ INVITE=<value from .dev.vars> OWNER_TOKEN=<value> HEVY_API_KEY=<your key> npm ru
 
 The smoke test (it prints how many checks it ran) covers, against the dev server, a full OAuth code exchange, a token refresh, MCP `initialize`, `tools/list` for read-only and write grants, one real Hevy call, and revocation. Without `HEVY_API_KEY` it stops after the unauthenticated checks (the count it prints), which is what CI runs on every push.
 
+`npm run test:two-people` runs after it, or by itself: two made-up people on one server, neither able to reach the other. No key needed.
+
 ## How it works
 
 ```
