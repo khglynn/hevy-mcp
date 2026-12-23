@@ -41,7 +41,7 @@ export interface HevyUser {
 export async function validateHevyKey(apiKey: string): Promise<HevyUser> {
   const res = await fetch(`${BASE}/user/info`, { headers: { "api-key": apiKey }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
   const text = await res.text();
-  if (!res.ok) throw new HevyError(res.status, text);
+  if (!res.ok) throw new HevyError(res.status, text.replaceAll(apiKey, "[key]"));
   let data: Partial<HevyUser> | undefined;
   try {
     data = (JSON.parse(text) as { data?: Partial<HevyUser> }).data;

@@ -116,10 +116,7 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
       let revoked = 0;
       try {
         // Only the grants carrying THIS key: a client that already reconnected with a new key keeps working.
-        // This one by id as well, since the list can miss a connection made moments ago.
-        if (ctx.grant) await revokeConnection(ctx.env, ctx.props.hevyUserId, ctx.grant.id, ctx.grant.tokenKey);
-        const swept = await revokeAllGrants(ctx.env, ctx.props.hevyUserId, ctx.props.keyFingerprint);
-        revoked = new Set([...swept, ...(ctx.grant ? [ctx.grant.id] : [])]).size;
+        revoked = (await revokeAllGrants(ctx.env, ctx.props.hevyUserId, ctx.grant, ctx.props.keyFingerprint)).length;
         await ctx.env.OAUTH_KV.delete(await memberKeyFor(ctx.props.hevyApiKey));
       } catch (revokeErr) {
         log("hevy.revoke_failed", { userId: ctx.props.hevyUserId, error: String(revokeErr) });
@@ -341,13 +338,10 @@ export function buildServer(ctx: ToolContext): McpServer {
   async function disconnectImpl({ everywhere, connection_id, userId }: { everywhere?: boolean; connection_id?: string; userId: string }) {
     {
       if (everywhere) {
-        // This connection first, by id: the sweep is a KV list and can miss it.
-        if (ctx.grant) await revokeConnection(ctx.env, userId, ctx.grant.id, ctx.grant.tokenKey);
-        const { revoked: swept, keysForgotten } = await forgetPerson(ctx.env, userId);
-        const revoked = new Set([...swept, ...(ctx.grant ? [ctx.grant.id] : [])]).size;
-        log("user.disconnected", { userId, revoked, keysForgotten, scope: "everywhere" });
+        const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId, ctx.grant);
+        log("user.disconnected", { userId, revoked: revoked.length, keysForgotten, scope: "everywhere" });
         const inviteNote = ctx.env.MCP_INVITE_CODE ? " You will need an invite link to reconnect." : "";
-        return `Disconnected everywhere. Removed ${revoked} app connection(s). This server deleted every stored key for this Hevy account and forgot it.${inviteNote} To stop the key everywhere, also revoke it on Hevy's Developer page: https://hevy.com/settings?developer. Reconnect anytime: ${ctx.origin}/start`;
+        return `Disconnected everywhere. Removed ${revoked.length} app connection(s). This server deleted every stored key for this Hevy account and forgot it.${inviteNote} To stop the key everywhere, also revoke it on Hevy's Developer page: https://hevy.com/settings?developer. Reconnect anytime: ${ctx.origin}/start`;
       }
       if (connection_id && connection_id !== ctx.grant?.id) {
         // Grant records are keyed by this person's user id, so an id copied

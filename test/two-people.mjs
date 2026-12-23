@@ -12,7 +12,8 @@ const dead = new Set();
 const whose = (key) => Object.keys(people).find((w) => people[w].key === key && !dead.has(w));
 
 const service = {
-  secrets: {},
+  // Open, as the real one runs, whatever a local .dev.vars says (CI writes one).
+  secrets: { MCP_INVITE_CODE: "" },
   serverSecrets: [],
   private: Object.values(people).flatMap((p) => [p.id, p.name, p.folder]),
   calls: [],

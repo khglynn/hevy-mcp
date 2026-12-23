@@ -126,8 +126,9 @@ interface StoredGrant {
 }
 
 /**
- * Revoke one connection, and leave a marker saying so. Every revocation goes
- * through here.
+ * Revoke one connection, and leave a marker saying so. Every revocation this
+ * server makes goes through here. The one it doesn't make is an app's own
+ * (RFC 7009, at /token): the provider answers that itself, without a marker.
  *
  * The provider's refresh reads the grant and later saves it back whatever
  * happened in between (0.10.3, `handleRefreshTokenGrant`), so deleting the
@@ -146,18 +147,23 @@ export async function revokeConnection(env: { OAUTH_KV: KVNamespace; OAUTH_PROVI
     // A read failure just means the marker gets the long TTL. Never fatal.
   }
   await env.OAUTH_KV.put(`tomb:${userId}:${grantId}`, new Date().toISOString(), { expirationTtl: ttl });
-  // The provider's revokeGrant also clears the access-token records it can
-  // list, each of which carries its own sealed copy of the key. The token
-  // endpoint has no OAUTH_PROVIDER injected, so there the same is done by hand
-  // (a grant holds a handful of tokens, far under one page of a KV list).
+  await deleteRecords(env, userId, grantId, tokenKey);
+}
+
+/**
+ * Delete a connection's records: the grant, and its access tokens, each of
+ * which carries its own sealed copy of the key. The provider's revokeGrant does
+ * both; the token endpoint has no OAUTH_PROVIDER injected, so there the same is
+ * done by hand (a grant holds a handful of tokens, far under one page of a KV
+ * list). `tokenKey` goes by name, since a list can miss one made moments ago.
+ */
+async function deleteRecords(env: Parameters<typeof revokeConnection>[0], userId: string, grantId: string, tokenKey?: string): Promise<void> {
   if (env.OAUTH_PROVIDER) await env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
   else {
     const { keys } = await env.OAUTH_KV.list({ prefix: `token:${userId}:${grantId}:` });
     await Promise.all(keys.map((k) => env.OAUTH_KV.delete(k.name)));
-    await env.OAUTH_KV.delete(grantKey);
+    await env.OAUTH_KV.delete(`grant:${userId}:${grantId}`);
   }
-  // This call's own token record by key: KV lists are eventually consistent
-  // and can miss one made moments ago.
   if (tokenKey) await env.OAUTH_KV.delete(tokenKey);
 }
 
@@ -167,7 +173,7 @@ export async function revokeConnection(env: { OAUTH_KV: KVNamespace; OAUTH_PROVI
  * though the connection is refused (a late save) is cleared, so the sealed key
  * goes too; the refusal stands whether or not that works.
  */
-export async function whyRefused(env: Parameters<typeof revokeConnection>[0], userId: string, grantId: string): Promise<"account_cutoff" | "tombstoned" | "grant_revoked" | null> {
+export async function whyRefused(env: Parameters<typeof revokeConnection>[0], userId: string, grantId: string, tokenKey?: string): Promise<"account_cutoff" | "tombstoned" | "grant_revoked" | null> {
   const [record, tomb, cutoff] = await Promise.all([
     env.OAUTH_KV.get<StoredGrant>(`grant:${userId}:${grantId}`, "json"),
     env.OAUTH_KV.get(`tomb:${userId}:${grantId}`),
@@ -180,7 +186,7 @@ export async function whyRefused(env: Parameters<typeof revokeConnection>[0], us
   const reason = tomb ? "tombstoned" : cutoff && !(made >= Date.parse(cutoff)) ? "account_cutoff" : null;
   if (reason) {
     try {
-      await revokeConnection(env, userId, grantId);
+      await deleteRecords(env, userId, grantId, tokenKey);
       log("connection.leftover_cleared", { userId, grantId });
     } catch (e) {
       log("connection.leftover_kept", { userId, grantId, error: String(e) });
@@ -193,15 +199,21 @@ export async function whyRefused(env: Parameters<typeof revokeConnection>[0], us
  * Revoke every grant a person holds, or only those carrying one key
  * fingerprint (a dead key must not take down a client that already
  * reconnected with a new one). Enumerates with a KV list, which can miss a
- * grant created moments ago: `forgetPerson` covers that with the cut-off, and
- * a caller that knows its own grant revokes it by id.
+ * grant created moments ago; `forgetPerson` covers that with the cut-off. `own`,
+ * the connection that asked, goes first and by id, and the sweep then skips it:
+ * KV refuses a second write to one key (its marker) within a second.
  */
-export async function revokeAllGrants(env: AppEnv, userId: string, onlyFingerprint?: string): Promise<string[]> {
+export async function revokeAllGrants(env: AppEnv, userId: string, own?: { id: string; tokenKey: string }, onlyFingerprint?: string): Promise<string[]> {
   const revoked: string[] = [];
+  if (own) {
+    await revokeConnection(env, userId, own.id, own.tokenKey);
+    revoked.push(own.id);
+  }
   let cursor: string | undefined;
   do {
     const page = await env.OAUTH_PROVIDER.listUserGrants(userId, { cursor });
     for (const grant of page.items) {
+      if (grant.id === own?.id) continue;
       const fp = (grant.metadata as { keyFingerprint?: string } | undefined)?.keyFingerprint;
       if (onlyFingerprint && fp && fp !== onlyFingerprint) continue;
       await revokeConnection(env, userId, grant.id);
@@ -213,16 +225,17 @@ export async function revokeAllGrants(env: AppEnv, userId: string, onlyFingerpri
 }
 
 /**
- * Forget a person entirely: every grant, the membership
- * record, every key hash that points at them, the template cache. Shared by the
- * `disconnect everywhere` tool and the admin "Remove person" button.
+ * Forget a person: every grant, the membership record, every key hash that
+ * points at them, the template cache. What stays, for up to a year, is the
+ * markers: a one-way hash and a time. Shared by the `disconnect everywhere`
+ * tool and the admin "Remove person" button.
  *
  * The cut-off goes down first: a connection made before it is refused whether
  * or not the KV list surfaced it. Connecting again afterwards works.
  */
-export async function forgetPerson(env: AppEnv, userId: string): Promise<{ revoked: string[]; keysForgotten: number }> {
+export async function forgetPerson(env: AppEnv, userId: string, own?: { id: string; tokenKey: string }): Promise<{ revoked: string[]; keysForgotten: number }> {
   await env.OAUTH_KV.put(`cutoff:${userId}`, new Date().toISOString(), { expirationTtl: MAX_GRANT_LIFE });
-  const revoked = await revokeAllGrants(env, userId);
+  const revoked = await revokeAllGrants(env, userId, own);
   const deletions: Promise<void>[] = [env.OAUTH_KV.delete(`member:${userId}`), env.OAUTH_KV.delete(`tplcache:${userId}`)];
   let keysForgotten = 0;
   let cursor: string | undefined;

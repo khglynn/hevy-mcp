@@ -278,6 +278,7 @@ export async function twoPeople(service) {
     const b3 = await connect("bob", clientId);
     service.quoteKeys = true;
     const quoted = await read(b3.access);
+    await call(b3.access, "whoami"); // some look the person up on a path of its own
     await service.signIn(app, "bob", begin(clientId).url);
     service.quoteKeys = false;
     check("(the upstream's error did reach the caller)", quoted.isError, quoted.text);

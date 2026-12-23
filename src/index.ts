@@ -57,7 +57,7 @@ const api = {
     // grant can hold several access tokens (each refresh mints one). Deleting
     // them goes by a KV list, which can miss one for up to seven days, so the
     // connection itself is asked about on every request.
-    const reason = await whyRefused(env, props.hevyUserId, grant.id);
+    const reason = await whyRefused(env, props.hevyUserId, grant.id, grant.tokenKey);
     if (reason) return unauthorized(origin, reason, "This connection was disconnected. Reconnect the connector.", "connection revoked");
     // /mcp is bearer-only and reads no cookies, so browser CSRF / DNS rebinding —
     // the threat Origin validation defends against — does not apply. Without
