@@ -31,9 +31,9 @@ function unauthorized(origin: string, reason: string, description: string, chall
 
 /**
  * Authenticated /mcp requests. The provider has already validated the bearer
- * token and decrypted its props onto ctx.props. Anything whose
- * props are not today's shape (PROPS_VERSION in mcp.ts) gets an HTTP 401 so
- * the client re-runs OAuth instead of sending `api-key: undefined` to Hevy.
+ * token and decrypted its props onto ctx.props. Props that are not today's
+ * shape (PROPS_VERSION in mcp.ts) get an HTTP 401, so the client re-runs OAuth
+ * instead of this sending `api-key: undefined` to Hevy.
  */
 const api = {
   async fetch(request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Response> {
