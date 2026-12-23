@@ -134,7 +134,7 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .step .body { padding-top: 8px; }
 
         /* a link on a line of its own is a button to a thumb: 44px to tap, in the same place */
-        .alone { display: inline-block; padding: 10px 0; margin: -10px 0; }
+        .alone { display: inline-block; padding: 11px 0; margin: -11px 0; }
 
         .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 20px; border-radius: 6px; border: 0; background: var(--tape); color: var(--tape-ink); font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 19px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
         .btn:hover { filter: brightness(1.08); }
@@ -144,7 +144,8 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .btn.wide { width: 100%; padding: 16px; font-size: 22px; margin-top: 20px; }
         .btn[disabled] { opacity: .6; cursor: default; }
 
-        /* The address and Copy share a row while both fit; on a phone Copy drops under it, full width. Too long for one line, it breaks at the <wbr> */
+        /* The address and Copy share a row while both fit; on a phone Copy drops under it, full width. Too long for one line, it breaks at the <wbr>;
+           data-url holds it whole, for Copy and for the checks that look for it on the page */
         .url { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 12px 0 10px; }
         .url code { flex: 999 1 auto; min-width: 0; background: var(--iron); border: 1px solid var(--edge); border-radius: 6px; padding: 12px 14px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 16px; overflow-wrap: anywhere; color: var(--chalk); }
         .url .copy { flex: 1 0 auto; min-height: 44px; }
@@ -174,7 +175,7 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         .strip { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--edge); }
         .strip p { color: var(--ash); font-size: 15px; max-width: none; }
         .strip a { white-space: nowrap; }
-        sup a { text-decoration: none; color: var(--tape); font-weight: 700; padding: 14px 18px; margin: -14px -18px; }
+        sup a { text-decoration: none; color: var(--tape); font-weight: 700; padding: 14px; margin: -14px; }
         .preview { margin: 0 0 18px; }
         .tip { margin-top: 8px; color: var(--ash); font-size: 15px; }
         .tip a { color: var(--ash); text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -235,7 +236,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
           <div class="body">
             <h2>Add the connector to Claude</h2>
             <p>In Claude, go to <b>Customize → Connectors → + → Add custom connector</b>. Paste the address below. Claude fills in the sign-in settings; keep the defaults and continue.</p>
-            <div class="url"><code id="mcpurl">${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button">Copy</button></div>
+            <div class="url"><code>${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button" data-url="${origin}/mcp">Copy</button></div>
             <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
           </div>
         </li>
@@ -255,9 +256,9 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
       </section>
       <script nonce="${nonce}">
         (function () {
-          var b = document.getElementById("copy"), u = document.getElementById("mcpurl");
-          if (b && u) b.addEventListener("click", function () {
-            navigator.clipboard.writeText(u.textContent).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); });
+          var b = document.getElementById("copy");
+          if (b) b.addEventListener("click", function () {
+            navigator.clipboard.writeText(b.dataset.url).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); });
           });
           if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) { var m = document.getElementById("mobile"); if (m) m.style.display = "block"; }
         })();
