@@ -7,6 +7,7 @@
 // bend) or something flat facing us (a bolt, a plate, a dial). One light, high on the left. The light on each dot is cut into
 // ink: black, engraved lines that swell with the light, copper, pale copper, white. After the MCP page on lift.kevinhg.com.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
@@ -148,6 +149,7 @@ const HUB = [[1.0, 1.18], [1.32, 1.17], [1.34, 1.4], [1.68, 1.38], [1.7, 1.02]];
 const CAP = [[-.74, 1.02], [-.72, 1.42], [-.34, 1.42], [-.32, 1.2], [.28, 1.2], [.56, 1.08], [.76, .86], [.9, .56], [.96, .24], [.98, .02]];
 const BAND = [[-.64, 1.04], [-.62, 1.24], [-.36, 1.24], [-.34, 1.12], [.34, 1.12], [.36, 1.24], [.62, 1.24], [.64, 1.04]];
 const REDUCER = [[-1.5, 1.02], [-1.48, 1.38], [-1.1, 1.38], [-1.08, 1.2], [-.5, 1.18], [.3, .98], [.32, .9]];
+const RING = [[-.27, 1.4], [.27, 1.4]];
 const PLATES = [[[-.36, 1.52], [-.09, 1.52]], [[.09, 1.52], [.36, 1.52]]];
 /** A fitting at p, on a pipe of radius r running the way of `dir`. */
 const on = (p, dir, r, profile, from = 0) => straight(p, [p[0] + dir[0], p[1] + dir[1]], profile.map(([t, k]) => [t * r + from, k * r]), "cast");
@@ -168,12 +170,14 @@ function flange(p, dir, r) {
   for (const half of PLATES) out.push(on(p, dir, r, half));
   return out;
 }
+/** One plain ring, where a bolted flange would be too much: the numbers turn four times in the height of a thumb. */
+const collar = (p, dir, r) => [on(p, dir, r, RING)];
 const toward = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
 /**
  * A pipe of radius r through these points, round corners where it turns, with a fitting at each end: "cap", "knuckle",
- * "in" (nothing), or ["tee", point on the other pipe, its direction].
+ * "in" (nothing), or ["tee", point on the other pipe, its direction]. `joint` is what holds a bend on: flange, or collar.
  */
-function pipe(points, r, start = "in", end = "in", { phase = 0, tight = 1.5 } = {}) {
+function pipe(points, r, start = "in", end = "in", { phase = 0, tight = 1.5, joint = flange } = {}) {
   const tubes = [], fittings = [], tops = [], joints = [];
   let from = points[0], go = phase;
   const lay = (a, b) => {
@@ -190,7 +194,7 @@ function pipe(points, r, start = "in", end = "in", { phase = 0, tight = 1.5 } = 
     joints.push(a, b);
     const a0 = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = Math.atan2(u[1] * v[0] - u[0] * v[1], 1e-9) > 0 ? Math.PI / 2 : -Math.PI / 2;
     lay(from, a);
-    fittings.push(bent(c, big, a0, sweep, r * 1.2, "cast"), ...flange(a, u, r), ...flange(b, v, r));
+    fittings.push(bent(c, big, a0, sweep, r * 1.2, "cast"), ...joint(a, u, r), ...joint(b, v, r));
     from = b;
   }
   lay(from, points.at(-1));
@@ -213,7 +217,7 @@ const T = 10.4, H = 5.1; // the letters: how tall, and where the middle bar goes
 function hevy(r, x0, y0, leg) {
   const at = (x, y) => [x0 + x * r, y0 + y * r], down = [0, 1];
   return pile(
-    nipple(at(5, 8), at(8, 8), r * .6), nipple(at(11.6, .1), at(14.5, .4), r * .6), nipple(at(19.6, .4), at(21.9, .4), r * .6),
+    nipple(at(5, 7.4), at(8, 7.4), r * .46, .53), nipple(at(11.6, .1), at(14.5, .4), r * .6), nipple(at(19.6, .4), at(21.9, .4), r * .6),
     leg, pipe([at(5, 0), at(5, T)], r, "cap", "cap"), pipe([at(0, H), at(2.5, H)], r, ["tee", down]), pipe([at(5, H), at(2.4, H)], r, ["tee", down]),
     pipe([at(11.9, 0), at(8, 0), at(8, T), at(11.9, T)], r, "cap", "cap"), pipe([at(8, H), at(11.3, H)], r, ["tee", down], "cap"),
     pipe([at(19.6, 0), at(17, T)], r, "cap"), pipe([at(14.4, 0), at(17, T)], r, "cap", "knuckle"),
@@ -224,7 +228,7 @@ const LINE = 10; // the radius of the line down the page
 const figure = (r, x, y) => (a, b) => [x + a * r, y + b * r];
 const PIECES = {
   // The word on a phone: its first leg comes in from above, and goes on down the page as the line.
-  "hevy": () => { const r = 12.2, x = 26, y = 96, leg = pipe([[x, -20], [x, y + 13.2 * r]], r); return { w: 384, h: 280, scale: 2.5, parts: [...hevy(r, x, y, leg), on([x, y + 11.6 * r], [0, 1], r, REDUCER), nut([x, y + 12.5 * r], [0, 1], r * .42, r * 1.18)] }; },
+  "hevy": () => { const r = 12.2, x = 26, y = 96, leg = pipe([[x, -20], [x, y + 13.2 * r]], r); return { w: 384, h: 280, scale: 2.5, fed: true, parts: [...hevy(r, x, y, leg), on([x, y + 11.6 * r], [0, 1], r, REDUCER), nut([x, y + 12.5 * r], [0, 1], r * .42, r * 1.18)] }; },
   // On a computer the line leaves by the last arm instead.
   "hevy-wide": () => {
     const r = LINE / .6, x = 40, y = 26, out = x + 32.4 * r;
@@ -233,20 +237,35 @@ const PIECES = {
   // The line down the page: the plain pipe repeats, the strap is hung on it, the bend takes it into the key.
   "line": () => ({ w: 72, h: 120, scale: 3, parts: [straight([32, -240], [32, 360], [[0, LINE], [600, LINE]], "pipe")], tall: true }),
   "strap": () => ({ w: 72, h: 232, scale: 3, parts: [plate(13, 116, 17, 13), plate(51, 116, 17, 13), hex(12.5, 116, 4.4, .2), hex(51.5, 116, 4.4, .9), straight([32, 100], [32, 140], [[9, LINE], [23, LINE]], "pipe"), on([32, 116], [0, 1], LINE, BAND)] }),
-  "bend": () => ({ w: 80, h: 76, scale: 3, parts: pile(pipe([[32, -20], [32, 44], [100, 44]], LINE)) }),
-  // The three steps, each plumbed into the line.
-  "n1": () => { const r = 8.6, p = figure(r, 36, 14); return { w: 84, h: 126, scale: 3, parts: pile(nipple([-6, p(0, 4.9)[1]], p(2.4, 4.9), r * .62, .48), pipe([p(.4, 0), p(2.6, 0), p(2.6, 9.6)], r, "cap", "cap")) }; },
-  "n2": () => { const r = 8.6, p = figure(r, 26, 14); return { w: 94, h: 126, scale: 3, parts: pile(nipple([-6, p(0, 7)[1]], p(0, 7), r * .62, .4), pipe([p(.3, 0), p(4.8, 0), p(4.8, 4.8), p(0, 4.8), p(0, 9.6), p(4.8, 9.6)], r, "cap", "cap")) }; },
-  "n3": () => { const r = 8.6, p = figure(r, 26, 14); return { w: 94, h: 126, scale: 3, parts: pile(nipple([-6, p(0, 4.8)[1]], p(1.4, 4.8), r * .62, .42), pipe([p(.3, 0), p(4.8, 0), p(4.8, 9.6), p(.3, 9.6)], r, "cap", "cap"), pipe([p(4.8, 4.8), p(1, 4.8)], r, ["tee", [0, 1]], "cap")) }; },
+  "bend": () => ({ w: 104, h: 80, scale: 3, fed: true, parts: pile(pipe([[32, -20], [32, 44], [140, 44]], LINE)) }),
+  // The three steps, each plumbed into the line. Their height is the same, and the page sizes them by it.
+  "n1": () => { const r = 11, p = figure(r, 44, 22); return { w: 96, h: 156, scale: 2.6, parts: pile(nipple([-6, p(0, 5)[1]], p(2.4, 5), r * .58, .5), pipe([p(-.1, 0), p(2.4, 0), p(2.4, 9.6)], r, "cap", "cap", { joint: collar })) }; },
+  "n2": () => { const r = 11, p = figure(r, 34, 22); return { w: 112, h: 156, scale: 2.6, parts: pile(nipple([-6, p(0, 7)[1]], p(0, 7), r * .58, .32), pipe([p(.2, 0), p(4.8, 0), p(4.8, 4.8), p(0, 4.8), p(0, 9.6), p(4.7, 9.6)], r, "cap", "cap", { joint: collar })) }; },
+  "n3": () => { const r = 11, p = figure(r, 34, 22); return { w: 112, h: 156, scale: 2.6, parts: pile(nipple([-6, p(0, 4.8)[1]], p(1.4, 4.8), r * .58, .42), pipe([p(.2, 0), p(4.8, 0), p(4.8, 9.6), p(.2, 9.6)], r, "cap", "cap", { joint: collar }), pipe([p(4.8, 4.8), p(1, 4.8)], r, ["tee", [0, 1]], "cap")) }; },
   // Small ones.
   "bolt": () => ({ w: 16, h: 16, scale: 3, flat: true, parts: [hex(8, 8, 5.6, .35)] }),
-  "dial": () => ({ w: 150, h: 170, scale: 2.4, parts: [straight([66, -10], [66, 40], [[0, LINE], [50, LINE]], "pipe", { soot: [30] }), nut([66, 26], [0, 1], 5, LINE * 1.35), dial(66, 92, 58)] }),
+  "dial": () => ({ w: 150, h: 170, scale: 2.4, fed: true, parts: [straight([66, -10], [66, 40], [[0, LINE], [50, LINE]], "pipe", { soot: [30] }), nut([66, 26], [0, 1], 5, LINE * 1.35), dial(66, 92, 58)] }),
   // What goes down the line when it's under pressure: the pipe, swollen over it.
   "slug": () => { const r = [], long = 120; for (let t = 0; t <= long; t += 2) { const d = (t - 74) / 14; r.push([t, LINE * (1 + .82 * Math.exp(-d * d / (d > 0 ? .9 : 5)))]); } return { w: 72, h: long, scale: 3, flat: true, parts: [straight([32, 0], [32, 1], r, "pipe")] }; },
 };
 
+/**
+ * The wall: the page's pink, and the deeper pink of Lift's wall in a few very large soft shapes. Nothing is ruled on it, so there
+ * is never a line under a word. It joins top to bottom. Small on purpose: blown up eight times, its edges are soft for nothing.
+ */
+function wall(w, h) {
+  const px = Buffer.alloc((w * 4 + 1) * h), deep = [237, 33, 122], round = 2 * Math.PI;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = i / w, a = round * j / h, bend = x + .16 * Math.sin(a + 5.2 * x) + .07 * Math.sin(2 * a - 3 * x + 1);
+    const f = Math.sin(round * 1.05 * bend - .6) + .5 * Math.sin(a + 2.4 * x + .4), t = step(-.1, .26, f), at = j * (w * 4 + 1) + 1 + i * 4;
+    for (let c = 0; c < 3; c++) px[at + c] = Math.round(mix(PINK[c], deep[c], t));
+    px[at + 3] = 255;
+  }
+  return png(w, h, px);
+}
+
 // ---- printing ---------------------------------------------------------------------------------------------------------
-function print({ w, h, scale, parts, flat: noShadow, tall }) {
+function print({ w, h, scale, parts, flat: noShadow, tall, fed }) {
   const W = Math.round(w * scale), HH = Math.round(h * scale), rgb = new Float32Array(W * HH * 3), ink = new Float32Array(W * HH), n = SMOOTH;
   const top = [...parts].reverse();
   for (let j = 0; j < HH; j++) for (let i = 0; i < W; i++) {
@@ -259,11 +278,11 @@ function print({ w, h, scale, parts, flat: noShadow, tall }) {
     }
   }
   for (let k = 0; k < ink.length; k++) { if (ink[k]) for (let c = 0; c < 3; c++) rgb[k * 3 + c] /= ink[k]; ink[k] /= n * n; }
-  // The shadow it throws on the wall, down and to the right.
+  // The shadow it throws on the wall, down and to the right. A piece `fed` by the line above has that pipe's shadow from its first row.
   let shade = new Float32Array(W * HH);
   if (!noShadow) {
     const sx = Math.round(4.5 * scale), sy = tall ? 0 : Math.round(7 * scale), wide = Math.round(2.4 * scale);
-    for (let j = 0; j < HH; j++) for (let i = 0; i < W; i++) shade[j * W + i] = ink[clamp(j - sy, 0, HH - 1) * W + clamp(i - sx, 0, W - 1)] * (i >= sx && (tall || j >= sy) ? 1 : i < sx ? 0 : 1);
+    for (let j = 0; j < HH; j++) for (let i = 0; i < W; i++) shade[j * W + i] = ink[clamp(j - sy, 0, HH - 1) * W + clamp(i - sx, 0, W - 1)] * (i >= sx && (tall || fed || j >= sy) ? 1 : 0);
     for (let pass = 0; pass < 3; pass++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
       const out = new Float32Array(W * HH);
       for (let j = 0; j < HH; j++) for (let i = 0; i < W; i++) { let s = 0; for (let q = -wide; q <= wide; q += 1) { const x = clamp(i + dx * q, 0, W - 1), y = clamp(j + dy * q, 0, HH - 1); s += shade[y * W + x]; } out[j * W + i] = s / (2 * wide + 1); }
@@ -289,11 +308,12 @@ function png(w, h, raw) {
 const here = new URL("./copper/", import.meta.url).pathname, asked = process.argv.slice(2);
 mkdirSync(here, { recursive: true });
 const packed = {};
-for (const name of asked.length ? asked : Object.keys(PIECES)) {
-  const piece = PIECES[name]();
-  writeFileSync(`${here}${name}.png`, print(piece));
+for (const name of asked.length ? asked : [...Object.keys(PIECES), "wall"]) {
+  const piece = name === "wall" ? { w: 200, h: 300 } : PIECES[name]();
+  writeFileSync(`${here}${name}.png`, name === "wall" ? wall(piece.w, piece.h) : print(piece));
   if (asked.length) continue;
-  execFileSync("cwebp", ["-quiet", "-q", "55", "-alpha_q", "60", "-m", "6", "-sharp_yuv", `${here}${name}.png`, "-o", `${here}${name}.webp`]);
+  const how = name === "wall" ? ["-lossless", "-m", "6"] : ["-q", "55", "-alpha_q", "60", "-m", "6", "-sharp_yuv"];
+  execFileSync("cwebp", ["-quiet", ...how, `${here}${name}.png`, "-o", `${here}${name}.webp`]);
   packed[name] = readFileSync(`${here}${name}.webp`).toString("base64");
   console.log(name.padEnd(10), `${piece.w}x${piece.h}`, `${(packed[name].length * .75 / 1024).toFixed(1)} KB`);
 }
@@ -306,6 +326,9 @@ ${Object.entries(packed).map(([k, v]) => `  "${k}":\n    "${v}",`).join("\n")}
 };
 
 export const ART_NAMES = Object.keys(ART);
+
+/** Changes when any picture does, and goes in their addresses, so a redrawn one never sits beside yesterday's. */
+export const ART_VERSION = "${createHash("sha256").update(JSON.stringify(packed)).digest("hex").slice(0, 8)}";
 
 export function artBytes(name: string): ArrayBuffer {
   return Uint8Array.from(atob(ART[name]), (ch) => ch.charCodeAt(0)).buffer;

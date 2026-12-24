@@ -13,7 +13,7 @@ const get = (path) => pages.request(`https://hevy.example${path}`, {}, {});
 
 test("every picture on the pages is served, as WebP the browser may keep", async () => {
   const asked = new Set();
-  for (const path of ["/start", "/preview/connect", "/privacy"]) for (const [url] of (await (await get(path)).text()).matchAll(/\/art\/[\w-]+\.webp/g)) asked.add(url);
+  for (const path of ["/start", "/preview/connect", "/privacy"]) for (const [url] of (await (await get(path)).text()).matchAll(/\/art\/[\w-]+\.webp\?v=\w{8}/g)) asked.add(url);
   assert.ok(asked.size > 5);
   for (const url of asked) {
     const res = await get(url);
@@ -24,6 +24,15 @@ test("every picture on the pages is served, as WebP the browser may keep", async
     assert.equal(bytes.toString("latin1", 8, 12), "WEBP", url);
     assert.ok(bytes.length < 80 * 1024, `${url} is ${bytes.length} bytes`);
   }
+});
+
+test("a refused key marks its own box and is tied to what's wrong", async () => {
+  const env = { OAUTH_KV: { get: async () => null, put: async () => {} } };
+  const body = new URLSearchParams({ oauthReqInfo: JSON.stringify({ redirectUri: "https://claude.ai/api/mcp/auth_callback", scope: [] }), hevy_key: "not-a-key" });
+  const refused = await (await pages.request("https://hevy.example/approve", { method: "POST", body }, env)).text();
+  assert.match(refused, /<div class="banner err" id="err">/);
+  assert.match(refused, /<input[^>]*id="hevy_key"[^>]*aria-invalid="true" aria-describedby="err"[^>]*>/);
+  assert.doesNotMatch(await (await get("/preview/connect")).text(), /aria-invalid="|aria-describedby/);
 });
 
 test("a picture that doesn't exist is a 404 nobody keeps", async () => {

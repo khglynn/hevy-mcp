@@ -11,7 +11,9 @@
 
 ## The pipework
 
-`copper.mjs` draws it: pipes, bends, bolts and dials worked out dot by dot in ink, so there is no stock texture and nothing to trace. `node assets/copper.mjs hevy` prints one piece to `assets/copper/hevy.png` to look at (not committed); `node assets/copper.mjs` draws every piece and rewrites `src/art.ts` (needs `cwebp`, about 20 seconds). `src/layout.ts` places the pieces by their size in px, so a change of size there is a change here too. Browsers keep a picture for a day; give a changed one a new name if the old one would look wrong beside new CSS.
+`copper.mjs` draws it: pipes, bends, bolts, dials and the wall behind them worked out dot by dot in ink, so there is no stock texture and nothing to trace. `node assets/copper.mjs hevy` prints one piece to `assets/copper/hevy.png` to look at (not committed); `node assets/copper.mjs` draws every piece and rewrites `src/art.ts` (needs `cwebp`, about 20 seconds). `src/layout.ts` places the pieces by their size in px, so a change of size there is a change here too. Browsers keep a picture for a day, and every address carries `ART_VERSION`, which changes whenever a picture does, so a redrawn one shows at once.
+
+`wall` is the odd one out: the two pinks behind everything, 200 dots wide and blown up. Lift's wall has fine ruled lines as well. They were left out here because these pages are mostly words, and the lines ran under them.
 
 ## Re-rendering the card and icons
 

@@ -22,7 +22,7 @@ import { html } from "hono/html";
 import { type ClientLabel, describeClient, identifyClient } from "./clients";
 import { ART_NAMES, artBytes } from "./art";
 import { faviconPngBytes, touchPngBytes } from "./favicon";
-import { connectTitle, dial, layout, line, out } from "./layout";
+import { back, connectTitle, dial, layout, line, out, plate, to, withArrows } from "./layout";
 import { ogPngBytes } from "./og-image";
 import { HevyError, validateHevyKey } from "./hevy";
 import { PROPS_VERSION } from "./mcp";
@@ -105,34 +105,32 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
       <p class="lede">Build routines, add exercises, log workouts, and pull your whole Hevy history into any<sup><a href="#any-ai">*</a></sup> AI assistant.</p>
       ${inviteState === "ok" ? html`<div class="banner ok">Invite saved. Follow the steps below.</div>` : ""}
       ${inviteState === "bad" ? html`<div class="banner err">This invite link isn't right. Open the original link exactly as it was sent to you.</div>` : ""}
-      <div id="mobile" class="banner note">Open this link on a computer. You can't finish setup on a phone.</div>
-
-      <div class="pre"><span class="k">Before you start</span><p>You need Hevy Pro to get a key.</p></div>
+      <div class="pre"><span class="k">Before you start</span><p id="mobile">Open this link on a computer. You can't finish setup on a phone.</p><p>You need Hevy Pro to get a key.</p></div>
       </div>
       ${line}
 
       <ol class="run rail">
         <li class="step">
-          <span class="plate">1</span>
+          ${plate(1)}
           <div class="body">
             <h2>Copy your Hevy key</h2>
+            <a class="text-btn" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer ${out("page")}</a>
             <p>Copy the key next to Revoke. It stays there until you revoke it.</p>
-            <a class="text-btn" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page${out}</a>
           </div>
         </li>
         <li class="step">
-          <span class="plate">2</span>
+          ${plate(2)}
           <div class="body">
             <h2>Add the connector to Claude</h2>
-            <p>This opens Claude with the name and address filled in. Check them, keep the sign-in settings it suggests, and continue.</p>
-            <a class="btn" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">Add to Claude${out}</a>
-            <p>Or add it by hand: in Claude, go to <b>Customize → Connectors → + → Add custom connector</b>, paste this address, and name it Hevy.</p>
+            <p>This opens Claude with the name and address filled in. Check them, keep the <span class="keep">sign-in</span> settings it suggests, and continue.</p>
+            <a class="btn" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">${out("Add to Claude")}</a>
+            <p>Or add it by hand: in Claude, go to <b>Customize${to} Connectors${to} +${to} Add custom connector</b>, paste this address, and name it Hevy.</p>
             <div class="url"><code>${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button" data-url="${origin}/mcp">Copy</button></div>
-            <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
+            <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings${to} Connectors. Once it's set up, you can use it on your phone.</p>
           </div>
         </li>
         <li class="step">
-          <span class="plate">3</span>
+          ${plate(3)}
           <div class="body">
             <h2>Connect your account</h2>
             <p>Claude opens this server's connection page. Paste your key there.</p>
@@ -142,7 +140,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
 
       <section class="strip">
         <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT on the web (Business, Enterprise, and Edu plans) and Cursor: add the same address in that app.</p>
-        <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
+        <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
         ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
       </section>
       <script nonce="${nonce}">
@@ -202,7 +200,7 @@ app.get("/privacy", (c) => {
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
-          <p><a class="alone" href="/start">← Back to the start page</a></p>
+          <p><a class="alone" href="/start">${back} Back to the start page</a></p>
           ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
         </section>
         </div>`,
@@ -222,6 +220,8 @@ interface ConnectPageOpts {
   operator: string;
   nonce: string;
   error?: string;
+  /** Which box the error is about, when it's about one. */
+  wrong?: "key" | "invite";
   canWrite?: boolean;
   /** Render-only: the button is disabled and a banner says so. */
   preview?: boolean;
@@ -229,6 +229,7 @@ interface ConnectPageOpts {
 
 function connectPage(o: ConnectPageOpts) {
   const who = describeClient(o.client);
+  const mark = (box: "key" | "invite") => (o.wrong === box ? html` aria-invalid="true" aria-describedby="err"` : "");
   return layout(
     html`${connectTitle(o.client)}
       <div class="say">
@@ -237,18 +238,18 @@ function connectPage(o: ConnectPageOpts) {
       </div>
       ${line}
       <form class="run joined" action="/approve" method="POST" id="f">
-        ${o.error ? html`<div class="banner err">${o.error}</div>` : ""}
+        ${o.error ? html`<div class="banner err" id="err">${withArrows(o.error)}</div>` : ""}
         <input type="hidden" name="oauthReqInfo" value="${JSON.stringify(o.req)}" />
         <label for="hevy_key">Hevy API key</label>
         <div class="field">
           <input type="text" id="hevy_key" name="hevy_key" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required${mark("key")} />
           <button type="button" id="toggle" class="toggle" aria-label="Hide key">Hide</button>
         </div>
-        <p class="fine" style="margin-top:10px">On Hevy's website, go to Settings → Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page${out}</a></p>
+        <p class="fine" style="margin-top:10px">On Hevy's website, go to Settings${to} Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer ${out("page")}</a></p>
         ${o.showInvite
           ? html`<label for="invite">Invite code</label>
-              <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+              <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"${mark("invite")} />
               <p class="fine" style="margin-top:10px">Paste the invite code, or open the invite link in this browser and return here. If you connected before with this same key, leave it blank.</p>`
           : ""}
         <fieldset>
@@ -259,7 +260,7 @@ function connectPage(o: ConnectPageOpts) {
         <button type="submit" class="btn wide${o.preview ? " off" : ""}" id="submit" ${o.preview ? "disabled" : ""}>Connect</button>
       </form>
       <section class="strip">
-        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, tell ${who} "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
+        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, tell ${who} "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
       </section>
       <script nonce="${o.nonce}">
         (function () {
@@ -440,7 +441,7 @@ app.post("/approve", async (c) => {
   if (typedOk) c.header("Set-Cookie", cookie(INVITE_COOKIE, typedInvite, 365 * DAY));
 
   const again = (error: string, status: 400 | 401 | 403 | 503) =>
-    c.html(connectPage({ origin, client, req: req as AuthRequest, showInvite: inviteRequired && !inviteOk, operator: operatorName(c.env), nonce: c.get("nonce"), error, canWrite }), status);
+    c.html(connectPage({ origin, client, req: req as AuthRequest, showInvite: inviteRequired && !inviteOk, operator: operatorName(c.env), nonce: c.get("nonce"), error, wrong: status === 503 ? undefined : status === 403 ? "invite" : "key", canWrite }), status);
 
   if (!UUID_RE.test(key)) {
     return again(
@@ -544,7 +545,7 @@ async function ownerOk(c: Context<{ Bindings: AppEnv; Variables: Vars }>): Promi
 
 const adminLoginPage = (error?: string) =>
   layout(
-    html`<div class="say"><div class="eyebrow">Hevy → Claude · owner</div>
+    html`<div class="say"><div class="eyebrow">Hevy${to} Claude · owner</div>
       <h1>Owner sign-in.</h1>
       </div>
       ${line}
@@ -640,7 +641,7 @@ app.get("/admin", async (c) => {
   );
   return c.html(
     layout(
-      html`<div class="eyebrow">Hevy → Claude · owner</div>
+      html`<div class="eyebrow">Hevy${to} Claude · owner</div>
         <h1>Connected accounts</h1>
         <p class="fine">Connections: ${grants.length}${truncated ? ` (showing the first ${ADMIN_LIST_CAP})` : ""}; a person who reconnected an app appears once per connection. <b>Disconnect app</b> disconnects that app and deletes the key stored with that connection; the person can reconnect from /start. <b>Remove person</b> disconnects all of their apps and forgets their account${inviteOn ? ", so they will need the invite link to reconnect" : ""}.</p>
         <div style="overflow-x:auto;margin-top:18px">
