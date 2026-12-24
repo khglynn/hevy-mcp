@@ -17,9 +17,10 @@ const { default: pages } = await import("../src/pages.ts");
 const KEY = "11111111-2222-4333-8444-555555555555";
 const CODE_URL = (redirectUri) => `${redirectUri}?code=the-code&state=the-state`;
 
-async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback", hevyStatus = 200, completeAuthorization, put } = {}) {
-  const store = new Map();
+async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback", hevyStatus = 200, completeAuthorization, put, stored = [], limits = {} } = {}) {
+  const store = new Map(stored);
   const env = {
+    ...limits,
     OAUTH_KV: { get: async (k) => store.get(k) ?? null, put: put ?? (async (k, v) => void store.set(k, v)) },
     OAUTH_PROVIDER: { completeAuthorization: completeAuthorization ?? (async ({ request }) => ({ redirectTo: CODE_URL(request.redirectUri) })) },
   };
@@ -45,6 +46,10 @@ for (const [client, redirectUri] of [
     const target = CODE_URL(redirectUri).replaceAll("&", "&amp;");
     assert.ok(html.includes(`http-equiv="refresh" content="0;url=${target}"`), "leaves at once");
     assert.ok(html.includes(`<a href="${target}">Continue to ${client}</a>`), "and has a link if it doesn't");
+    // The link repeats a code that works once, so it can't be tapped while the first use may still be under way.
+    assert.match(html, /<p class="later">[^<]*<a /, "the link is in the part that waits");
+    assert.match(html, /\.later \{ visibility: hidden; animation: show 0s 8s forwards; \}/);
+    assert.match(html, /@keyframes show \{ to \{ visibility: visible; \} \}/, "and it does appear");
     // A refresh waits for the page to finish loading, so anything it loads holds the code back.
     assert.doesNotMatch(html, /<link|<script|<img|src=|@import|url\(/i);
     assert.doesNotMatch(html, /connected/i, "only the client can say that");
@@ -74,4 +79,14 @@ test("a key Hevy refuses still says so on the form", async () => {
   assert.equal(status, 401);
   assert.match(html, /recogni[sz]e that key/);
   assert.doesNotMatch(html, /http-equiv="refresh"/);
+});
+
+test("too many tries says how long the wait really is", async () => {
+  // Refused keys are counted for an hour after the last one; the other brake is per minute.
+  const failed = await approve({ stored: [["approve-fail:unknown", "20"]] });
+  assert.equal(failed.status, 429);
+  assert.match(failed.html, /Wait an hour, then try again/);
+  const fast = await approve({ limits: { APPROVE_RL: { limit: async () => ({ success: false }) } } });
+  assert.equal(fast.status, 429);
+  assert.match(fast.html, /Wait a minute, then try again/);
 });

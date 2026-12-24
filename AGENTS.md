@@ -1,6 +1,6 @@
 # hevy-mcp — Agent Instructions
 
-**Last verified:** 2026-12-22
+**Last verified:** 2026-12-24
 
 A Cloudflare Worker MCP server wrapping the Hevy workout API, where every person connects with their own Hevy API key. Part of Kevin's `self-hosted-mcps` collection, a private repo of its own whose AGENTS.md has the shared pattern (not always the parent folder: on his Air the repos sit side by side). The 2026-09-01 rebuild is recorded in `claude-plans/2026-09-01-friends-multi-user-decision.md`.
 
@@ -72,11 +72,13 @@ Nothing deploys on merge: there is no deploy workflow, so production moves only 
 
 `wrangler kv key list` returned `[]` for the live namespace while the REST API showed keys (2026-09-01). Inventory KV through the API.
 
-`npm run test:two-people` is two made-up people on one server, trying to reach each other's account: swapped ids, replayed sign-ins, both at once, disconnecting, and a search for keys in every answer, log line and stored record. It needs no key and no network, takes seconds, and runs by itself after every `npm run test:smoke`, CI's included. `test/two-people-core.mjs` is the same file in ynai-mcp and trakt-mcp: change it in all three.
+`npm run test:two-people` is two made-up people on one server, trying to reach each other's account: swapped ids, replayed sign-ins, both at once, disconnecting, and a search for keys in every answer, log line and stored record. It needs no key and no network, takes seconds, and runs by itself after every `npm run test:smoke`, CI's included. `test/two-people-core.mjs` is the same file in ynai-mcp and trakt-mcp: change it in all three. It also holds the privacy page to the store: what stays after each kind of disconnect, and the page's and PRIVACY.md's words for it. Change what is kept and the words change with it.
 
 ## Icon
 
 Claude renders a connector's icon from the parent domain's site icon, not from anything the server declares (the collection's LESSONS.md, 2026-08-10). The custom domain `hevy.kevinhg.com` is what gives the connector Kevin's mark. `logo_uri` injection and `serverInfo.icons` stay in place at near-zero cost.
+
+The name is filled in by Claude too, from the address ("Kevinhg MCP", seen 2026-12-24), though the server's title is "Hevy". So the start page's **Add to Claude** link carries the name, in Anthropic's documented form (https://claude.com/docs/connectors/building/directory-vs-custom). `resource_name: "Hevy"` is in the metadata for any client that reads it.
 
 ## Hevy API realities (baked into hevy.ts)
 

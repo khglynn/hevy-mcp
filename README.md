@@ -10,7 +10,7 @@ Use a computer for setup. You need Hevy Pro.
 
 1. Open the link you were sent. It shows the connection address with a Copy button.
 2. On Hevy's website, go to Settings → Developer. Copy the API key next to Revoke. The key stays there until you revoke it.
-3. In Claude on the web or desktop, go to **Customize → Connectors → + → Add custom connector**. Paste the address from the page. Claude fills in the sign-in settings; keep **Always required** and **Anthropic's hosted client metadata**, then continue.
+3. On the page, select **Add to Claude**. Claude opens with the name and address filled in; check them, keep the sign-in settings it suggests, and continue. To add it by hand instead, go to **Customize → Connectors → + → Add custom connector**, paste the address, and name it Hevy.
 4. Claude opens the connection page. Paste your Hevy key, choose **Read only** or **Read + write**, and select **Connect**.
 5. You go straight back to Claude, which finishes the connection and shows it as connected.
 

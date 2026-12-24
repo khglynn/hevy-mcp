@@ -212,6 +212,14 @@ app.get("/og.png", (c) =>
 );
 
 // ---------- /start — the link the operator sends ----------
+/**
+ * Claude's own "Add custom connector" dialog with the name and address filled
+ * in; the person still confirms it there. Without a name Claude makes one up
+ * from the address. Format: https://claude.com/docs/connectors/building/directory-vs-custom
+ */
+const addToClaudeUrl = (origin: string) =>
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hevy&connectorUrl=${encodeURIComponent(`${origin}/mcp`)}`;
+
 function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator: string, tip: string | null, nonce: string) {
   return layout(
     html`<h1>Connect Hevy<br />to Claude.</h1>
@@ -235,7 +243,9 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
           <span class="plate">2</span>
           <div class="body">
             <h2>Add the connector to Claude</h2>
-            <p>In Claude, go to <b>Customize → Connectors → + → Add custom connector</b>. Paste the address below. Claude fills in the sign-in settings; keep the defaults and continue.</p>
+            <p>This opens Claude with the name and address filled in. Check them, keep the sign-in settings it suggests, and continue.</p>
+            <a class="btn ghost" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">Add to Claude&nbsp;↗</a>
+            <p style="margin-top:14px">Or add it by hand: in Claude, go to <b>Customize → Connectors → + → Add custom connector</b>, paste this address, and name it Hevy.</p>
             <div class="url"><code>${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button" data-url="${origin}/mcp">Copy</button></div>
             <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
           </div>
@@ -299,11 +309,13 @@ app.get("/privacy", (c) => {
         <p><b>Your name and connection details.</b> Your Hevy display name, one-way fingerprints of your account and key, the date you connected, and the app you used. That is how ${operator} sees who is connected, and how you reconnect later.</p>
         <p><b>Not your workouts.</b> Nothing from your training log is stored here; requests go to Hevy and back. One exception: your exercise list is cached for six hours so the server doesn't ask Hevy for it on every search.</p>
         <h2 style="margin-top:28px">How long</h2>
-        <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again. Disconnecting deletes everything sooner, except a note that the connection ended: a one-way fingerprint of your account and the time, never your key or name. It stays for up to a year so an old connection can't come back.</p>
+        <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again.</p>
+        <p>Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. "Disconnect from Hevy everywhere" deletes your name, those dates and the key's fingerprint too.</p>
+        <p>Either way, a note that the connection ended stays for up to a year: a one-way fingerprint of your account, the connection's id, and the time. Never your key or name.</p>
         <h2 style="margin-top:28px">Who can read it</h2>
         <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.</p>
         <h2 style="margin-top:28px">Leaving</h2>
-        <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app, delete the stored key, and forget you.</p>
+        <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection and its copy of your key; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app and every stored copy of your key, and your name with them.</p>
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
@@ -448,6 +460,11 @@ async function bumpFails(env: AppEnv, key: string): Promise<void> {
  * POST to the form's own `form-action`, which is 'self' here to keep the key
  * from being posted anywhere else. It also leaves something to read, and a
  * link, when the client is an app (cursor://) and the tab stays behind.
+ *
+ * The link repeats the same code, and a code works once: used again, it ends
+ * the connection the first use made. So it stays hidden, and can't be tapped,
+ * for the eight seconds a client may take to answer. CSS alone does that, so
+ * the page still loads and runs nothing.
  */
 const returnPage = (redirectTo: string, client: string) => html`<!doctype html>
   <html lang="en">
@@ -461,12 +478,14 @@ const returnPage = (redirectTo: string, client: string) => html`<!doctype html>
         body { margin: 0; padding: 56px 22px; background: #0b0d11; color: #f3efe6; font: 17px/1.5 "Helvetica Neue", Arial, sans-serif; }
         main { max-width: 640px; margin: 0 auto; }
         a { color: inherit; text-decoration-color: #ff7a1a; text-underline-offset: 3px; }
+        .later { visibility: hidden; animation: show 0s 8s forwards; }
+        @keyframes show { to { visibility: visible; } }
       </style>
     </head>
     <body>
       <main data-page="returning">
         <p>Taking you back to ${client} to finish connecting…</p>
-        <p>Still here? <a href="${redirectTo}">Continue to ${client}</a></p>
+        <p class="later">Nothing happened? <a href="${redirectTo}">Continue to ${client}</a></p>
       </main>
     </body>
   </html>`;
@@ -483,12 +502,13 @@ app.post("/approve", async (c) => {
     rateLimit(c.env.APPROVE_RL, ip),
     c.env.OAUTH_KV.get(failKey).then((v) => Number(v ?? 0)),
   ]);
-  if (!rl.success || fails >= MAX_FAILS_PER_HOUR) {
+  const tooManyFails = fails >= MAX_FAILS_PER_HOUR; // bumpFails keeps the count for an hour after the last one
+  if (!rl.success || tooManyFails) {
     log("approve.throttled", { fails, rateLimited: !rl.success });
     return c.html(
       layout(
         html`<h1>Too many tries.</h1>
-          <p>Wait one minute, then try again. If it still fails, tell ${operatorName(c.env)}.</p>`,
+          <p>Wait ${tooManyFails ? "an hour" : "a minute"}, then try again. If it still fails, tell ${operatorName(c.env)}.</p>`,
         "Too many tries",
         "throttled",
       ),

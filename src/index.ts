@@ -90,6 +90,9 @@ const buildProvider = (env: AppEnv) => new OAuthProvider<AppEnv>({
   // Advertise offline_access so clients that key refresh on it (ChatGPT) keep
   // refreshing past the 7-day access token instead of asking to reconnect.
   scopesSupported: ["offline_access"],
+  // A name for people to read, and only that. Leave `resource` unset: setting it
+  // would tie every token to one address, and both hostnames here are in use.
+  resourceMetadata: { resource_name: "Hevy" },
   // S256 only. Claude and ChatGPT always send S256; `plain` protects nothing.
   allowPlainPKCE: false,
   // A token here is also the decryption key for someone's Hevy credential, so

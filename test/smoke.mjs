@@ -68,7 +68,8 @@ async function main() {
   check("AS metadata: offline_access advertised (ChatGPT keys refresh on it)", Array.isArray(as.scopes_supported) && as.scopes_supported.includes("offline_access"), JSON.stringify(as.scopes_supported));
   check("AS metadata: logo_uri injected", typeof as.logo_uri === "string" && as.logo_uri.endsWith("/favicon.png"));
   const prm = await fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`);
-  check("PRM (path-specific) 200", prm.status === 200);
+  const prmBody = await prm.json().catch(() => ({}));
+  check("PRM (path-specific) 200, named Hevy, for this address", prm.status === 200 && prmBody.resource_name === "Hevy" && prmBody.resource === `${new URL(as.issuer).origin}/mcp`, JSON.stringify(prmBody));
 
   // --- unauthenticated /mcp ---
   const noauth = await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -83,6 +84,9 @@ async function main() {
   check("/start 200 with the /mcp URL", start.status === 200 && startHtml.includes(`${issuerOrigin}/mcp`), `issuer=${issuerOrigin}`);
   check("/start sets security headers", start.headers.get("x-content-type-options") === "nosniff" && (start.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'none'"));
   check("/start renders the three-plate rail", (startHtml.match(/class="plate"/g) ?? []).length === 3);
+  const add = startHtml.match(/href="(https:\/\/claude\.ai\/customize\/connectors[^"]+)"/)?.[1];
+  const prefill = add ? new URL(unescape(add)).searchParams : new URLSearchParams();
+  check("/start has an Add to Claude link with the name and address filled in", prefill.get("modal") === "add-custom-connector" && prefill.get("connectorName") === "Hevy" && prefill.get("connectorUrl") === `${issuerOrigin}/mcp`, add);
   let inviteCookie = "";
   if (INVITE) {
     const badInvite = await fetch(`${BASE}/start?invite=definitely-wrong`);

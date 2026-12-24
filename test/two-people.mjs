@@ -2,11 +2,14 @@
 /** Two people on one hevy-mcp: `npm run test:two-people`. The attempts are in two-people-core.mjs; this is Hevy's side. */
 
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { json, twoPeople, unescape } from "./two-people-core.mjs";
 
 const people = {
   alice: { id: randomUUID(), name: "Alice Example", key: randomUUID(), folder: "Alice's leg days" },
   bob: { id: randomUUID(), name: "Bob Example", key: randomUUID(), folder: "Bob's bench plan" },
+  // Only for the privacy checks, which need someone with no history here.
+  carol: { id: randomUUID(), name: "Carol Example", key: randomUUID(), folder: "Carol's pull day" },
 };
 const dead = new Set();
 const whose = (key) => Object.keys(people).find((w) => people[w].key === key && !dead.has(w));
@@ -48,7 +51,7 @@ const service = {
     return { status: done.status, redirectTo: unescape(done.text.match(/url=(https:[^"]+)"/)?.[1] ?? "") };
   },
 
-  async extra({ app, check, begin, call, bob, connect, clientId }) {
+  async extra({ app, check, begin, call, bob, connect, kv, clientId }) {
     console.log("\nwhat this server keeps for a while");
     dead.clear();
     const alice = await connect("alice", clientId);
@@ -56,6 +59,44 @@ const service = {
     const his = await call(bob.access, "search_exercise_templates", { query: "squat" });
     const hersAgain = await call(alice.access, "search_exercise_templates", { query: "squat" });
     check("the saved exercise list is each person's own", [own, hersAgain].every((r) => r.text.includes(people.alice.folder) && !r.text.includes(people.bob.folder)) && his.text.includes(people.bob.folder) && !his.text.includes(people.alice.folder));
+
+    console.log("\nwhat stays after a disconnect, and what the privacy page says about it");
+    // The words are quoted here so that changing what is kept, or the words, fails until both are looked at.
+    const promises = [
+      `Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. "Disconnect from Hevy everywhere" deletes your name, those dates and the key's fingerprint too.`,
+      `Either way, a note that the connection ended stays for up to a year: a one-way fingerprint of your account, the connection's id, and the time. Never your key or name.`,
+    ];
+    const privacy = unescape((await app.fetch("/privacy")).text);
+    const written = readFileSync(new URL("../PRIVACY.md", import.meta.url), "utf8");
+    check("the page and PRIVACY.md say it in the same words", promises.every((p) => privacy.includes(`<p>${p}</p>`) && written.includes(`\n${p}\n`)));
+
+    const carol = await connect("carol", clientId);
+    await call(carol.access, "search_exercise_templates", { query: "squat" });
+    /** Everything stored that names her, by her account's fingerprint. */
+    const about = async () => {
+      const out = [];
+      for (const k of (await kv.list()).keys) {
+        const value = await kv.get(k.name);
+        if (`${k.name}=${value}`.includes(carol.user)) out.push({ kind: k.name.split(":")[0], name: k.name, value, days: (k.expiration - Date.now() / 1000) / 86400 });
+      }
+      return out.sort((x, y) => x.name.localeCompare(y.name));
+    };
+    const kinds = (records) => [...new Set(records.map((r) => r.kind))].join(" ");
+    const isNote = (r) => (r.kind === "tomb" || r.kind === "cutoff") && !Number.isNaN(Date.parse(r.value)) && !`${r.name}${r.value}`.includes(people.carol.name);
+
+    check("(while connected, the connection and its sealed key are stored)", kinds(await about()) === "grant member memberkey token tplcache", kinds(await about()));
+    await call(carol.access, "disconnect");
+    const after = await about();
+    check("disconnecting one app: the connection is gone; name, dates, fingerprints, the six-hour list and the note stay", kinds(after) === "member memberkey tomb tplcache", kinds(after));
+    const member = JSON.parse(after.find((r) => r.kind === "member").value);
+    check("… the record that stays is a name and two dates, no more", Object.keys(member).sort().join(" ") === "firstConnectedAt lastConnectedAt name" && member.name === people.carol.name, Object.keys(member).join(" "));
+    check("… the note is her account's fingerprint, the connection's id and a time", after.filter((r) => r.kind === "tomb").every((r) => isNote(r) && r.name === `tomb:${carol.user}:${carol.grant}`));
+    check("… and all of it ends within a year, the list within six hours", after.every((r) => r.days > 0 && r.days <= (r.kind === "tplcache" ? 0.2501 : 365.01)), after.map((r) => `${r.kind} ${r.days}`).join(", "));
+
+    const again = await connect("carol", clientId);
+    await call(again.access, "disconnect", { everywhere: true });
+    const last = await about();
+    check("disconnecting everywhere: only notes stay, for up to a year, with no name in them", kinds(last) === "cutoff tomb" && last.every((r) => isNote(r) && r.days > 0 && r.days <= 365.01), kinds(last));
 
     console.log("\na sign-in form someone tampered with");
     const page = await app.fetch(begin(clientId).url);
