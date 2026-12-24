@@ -14,7 +14,7 @@ One year from the day you connect, however often you use it. Your app refreshes 
 
 ## Who can read it
 
-The person running this server could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy's developer access is unofficial: Hevy may change or remove it.
+The person running this server could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.
 
 ## Leaving
 

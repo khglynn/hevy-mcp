@@ -2,7 +2,7 @@
   "name": "hevy-mcp",
   "version": "0.2.0",
   "private": true,
-  "description": "Remote MCP server for the Hevy workout app. Each person connects with their own Hevy API key over OAuth 2.1; stateless Cloudflare Worker; works with Claude, Claude Code, Cursor, and ChatGPT (Business/Enterprise/Edu; Pro read-only).",
+  "description": "Remote MCP server for the Hevy workout app. Each person connects with their own Hevy API key over OAuth 2.1; stateless Cloudflare Worker; works with Claude, Claude Code, Cursor, and ChatGPT on the web (Business/Enterprise/Edu).",
   "license": "MIT",
   "engines": {
     "node": ">=22.18"
@@ -13,7 +13,7 @@
     "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "type-check": "tsc --noEmit",
-    "test:unit": "node --test test/hevy.test.mjs",
+    "test:unit": "node --test test/*.test.mjs",
     "pretest:smoke": "npm run test:unit",
     "test:smoke": "node test/smoke.mjs && node test/two-people.mjs",
     "test:two-people": "node test/two-people.mjs"
