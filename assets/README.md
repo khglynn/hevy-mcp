@@ -7,8 +7,13 @@
 | `og-card.html` | `og-card.png` (1200x630) | `/og.png` | Link previews (iMessage, Slack, Twitter cards) via the `og:image` tag on the start, connect, and privacy pages |
 | `icon.html` | `icon-256.png` (256x256, see-through round the plate) | `/favicon.png`, `/favicon.ico` | Browser tab, the OAuth `logo_uri`, and the MCP server icon |
 | `icon.html?home` | `icon-home-180.png` (180x180, solid) | `/apple-touch-icon.png` | iOS home screen |
+| `copper.mjs` | WebP, straight into `src/art.ts` | `/art/<name>.webp` | The copper pipework on the pages |
 
-## Re-rendering after an edit
+## The pipework
+
+`copper.mjs` draws it: pipes, bends, bolts and dials worked out dot by dot in ink, so there is no stock texture and nothing to trace. `node assets/copper.mjs hevy` prints one piece to `assets/copper/hevy.png` to look at (not committed); `node assets/copper.mjs` draws every piece and rewrites `src/art.ts` (needs `cwebp`, about 20 seconds). `src/layout.ts` places the pieces by their size in px, so a change of size there is a change here too. Browsers keep a picture for a day; give a changed one a new name if the old one would look wrong beside new CSS.
+
+## Re-rendering the card and icons
 
 Any headless browser works. With the Playwright CLI (the Playwright MCP's browser cannot open `file://` URLs, so serve the folder first):
 
