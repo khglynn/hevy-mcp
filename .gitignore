@@ -15,3 +15,6 @@ dist/
 
 # KV snapshots taken at cutover (hold encrypted grants; never commit)
 backups/
+
+# Pictures to look at while drawing; the pages use the ones packed in src/art.ts
+assets/copper/

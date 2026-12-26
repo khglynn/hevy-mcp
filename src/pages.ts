@@ -12,18 +12,18 @@
  * throttles are the brake. Kevin's own deployment runs open: the key is the
  * credential, and a stranger connecting only reaches their own Hevy account.
  *
- * Look: "iron and chalk". Near-black ground, gunmetal surfaces, chalk-white
- * type, one safety-orange accent; Barlow Condensed for display (gym signage),
- * Barlow for body. The signature on /start is the barbell rail: three numbered
- * plates for the three real steps. Copy was reviewed by Codex on 2026-09-01.
+ * The frame, the stylesheet and the copper pipework are in layout.ts. Copy was
+ * reviewed by Codex on 2026-09-01.
  */
 
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import { type ClientLabel, describeClient, identifyClient } from "./clients";
-import { FAVICON_SIZE, faviconPngBytes, touchPngBytes } from "./favicon";
-import { OG_HEIGHT, OG_WIDTH, ogPngBytes } from "./og-image";
+import { ART_NAMES, artBytes } from "./art";
+import { faviconPngBytes, touchPngBytes } from "./favicon";
+import { back, connectTitle, dial, layout, line, out, plate, to, withArrows } from "./layout";
+import { ogPngBytes } from "./og-image";
 import { HevyError, validateHevyKey } from "./hevy";
 import { PROPS_VERSION } from "./mcp";
 import {
@@ -67,132 +67,7 @@ app.use("*", async (c, next) => {
 });
 
 /** Images that may be cached; every page is no-store. */
-const STATIC_PATHS = new Set(["/favicon.png", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/og.png"]);
-
-// ---------- layout ----------
-/** Link-preview tags for pages people paste into chats. The image URL must be absolute, so the origin is required. */
-interface ShareMeta {
-  origin: string;
-  description: string;
-}
-
-const shareTags = (title: string, share: ShareMeta) => html`<meta property="og:type" content="website" />
-      <meta property="og:site_name" content="${new URL(share.origin).host}" />
-      <meta property="og:title" content="${title}" />
-      <meta property="og:description" content="${share.description}" />
-      <meta property="og:image" content="${share.origin}/og.png" />
-      <meta property="og:image:width" content="${OG_WIDTH}" />
-      <meta property="og:image:height" content="${OG_HEIGHT}" />
-      <meta property="og:image:alt" content="${title}" />
-      <meta name="twitter:card" content="summary_large_image" />
-      <meta name="description" content="${share.description}" />`;
-
-const layout = (body: unknown, title: string, page: string, share?: ShareMeta) => html`<!doctype html>
-  <html lang="en">
-    <head>
-      <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <meta name="theme-color" content="#0b0d11" />
-      <title>${title}</title>
-      <link rel="icon" href="/favicon.png" type="image/png" sizes="${FAVICON_SIZE}x${FAVICON_SIZE}" />
-      <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-      ${share ? shareTags(title, share) : ""}
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@400;500;600&display=swap" />
-      <style>
-        :root {
-          --iron: #0b0d11; --plate: #14181e; --plate-2: #1b2028; --edge: #262d36;
-          --chalk: #f3efe6; --ash: #8d96a1; --tape: #ff7a1a; --tape-ink: #1a0f05;
-          --lift: #43d17a; --fault: #ff5f5f;
-          color-scheme: dark;
-        }
-        * { box-sizing: border-box; }
-        html { background: var(--iron); }
-        body { margin: 0; background: var(--iron); color: var(--chalk); font-family: "Barlow", "Helvetica Neue", Arial, sans-serif; font-size: 17px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-        main { max-width: 640px; margin: 0 auto; padding: 56px 22px 72px; }
-        .eyebrow { display: inline-flex; align-items: center; gap: 10px; font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--tape); }
-        .eyebrow::before { content: ""; width: 26px; height: 3px; background: var(--tape); }
-        h1 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 800; font-size: clamp(44px, 9vw, 68px); line-height: .95; letter-spacing: -.01em; text-transform: uppercase; margin: 14px 0 18px; text-wrap: balance; }
-        h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 700; font-size: 26px; line-height: 1.05; letter-spacing: .01em; text-transform: uppercase; margin: 0 0 6px; }
-        p { margin: 0 0 12px; max-width: 58ch; }
-        .lede { font-size: 19px; color: var(--chalk); max-width: 46ch; }
-        .fine { color: var(--ash); font-size: 15px; }
-        a { color: var(--chalk); text-decoration-color: var(--tape); text-underline-offset: 3px; }
-        a:hover { color: var(--tape); }
-        b { font-weight: 600; }
-
-        .pre { display: flex; gap: 12px; align-items: baseline; margin: 30px 0 0; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 6px; background: var(--plate); }
-        .pre .k { font-family: "Barlow Condensed", sans-serif; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--tape); font-size: 15px; white-space: nowrap; }
-        .pre p { margin: 0; }
-
-        /* the barbell rail: three plates for three real steps */
-        .rail { list-style: none; margin: 34px 0 0; padding: 0; position: relative; }
-        .rail::before { content: ""; position: absolute; left: 25px; top: 24px; bottom: 24px; width: 4px; background: var(--edge); border-radius: 2px; }
-        /* minmax(0, …): a plain 1fr never gets narrower than its longest unbroken line, so the address pushed the page off a phone's side */
-        .step { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 18px; padding: 0 0 34px; }
-        .step:last-child { padding-bottom: 0; }
-        .plate { width: 54px; height: 54px; border-radius: 50%; background: var(--plate-2); border: 4px solid var(--tape); box-shadow: inset 0 0 0 4px var(--iron); display: grid; place-items: center; font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 24px; color: var(--chalk); position: relative; z-index: 1; }
-        .step .body { padding-top: 8px; }
-
-        /* a link on a line of its own is a button to a thumb: 44px to tap, in the same place */
-        .alone { display: inline-block; padding: 11px 0; margin: -11px 0; }
-
-        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 20px; border-radius: 6px; border: 0; background: var(--tape); color: var(--tape-ink); font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 19px; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; cursor: pointer; }
-        .btn:hover { filter: brightness(1.08); }
-        .btn:focus-visible, input:focus-visible, .copy:focus-visible { outline: 3px solid var(--tape); outline-offset: 2px; }
-        .btn.ghost { background: transparent; color: var(--chalk); box-shadow: inset 0 0 0 2px var(--edge); }
-        .btn.ghost:hover { box-shadow: inset 0 0 0 2px var(--tape); color: var(--tape); }
-        .btn.wide { width: 100%; padding: 16px; font-size: 22px; margin-top: 20px; }
-        .btn[disabled] { opacity: .6; cursor: default; }
-
-        /* The address and Copy share a row while both fit; on a phone Copy drops under it, full width. Too long for one line, it breaks at the <wbr>;
-           data-url holds it whole, for Copy and for the checks that look for it on the page */
-        .url { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 12px 0 10px; }
-        .url code { flex: 999 1 auto; min-width: 0; background: var(--iron); border: 1px solid var(--edge); border-radius: 6px; padding: 12px 14px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 16px; overflow-wrap: anywhere; color: var(--chalk); }
-        .url .copy { flex: 1 0 auto; min-height: 44px; }
-        .copy { background: var(--plate-2); border: 1px solid var(--edge); color: var(--chalk); border-radius: 6px; padding: 0 16px; cursor: pointer; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; }
-        .copy:hover { border-color: var(--tape); color: var(--tape); }
-
-        label { display: block; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; color: var(--ash); margin: 22px 0 8px; }
-        .field { position: relative; }
-        input[type=text], input[type=password] { width: 100%; padding: 14px 76px 14px 14px; border-radius: 6px; border: 1px solid var(--edge); background: var(--iron); color: var(--chalk); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 17px; }
-        input[type=text]:focus, input[type=password]:focus { border-color: var(--tape); outline: none; }
-        .toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: transparent; border: 0; color: var(--ash); font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; padding: 6px 8px; border-radius: 4px; }
-        .toggle:hover { color: var(--chalk); background: var(--plate-2); }
-
-        fieldset { border: 0; padding: 0; margin: 22px 0 0; }
-        legend { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; color: var(--ash); padding: 0; margin-bottom: 8px; }
-        .opt { display: grid; grid-template-columns: 22px 1fr; gap: 12px; align-items: start; background: var(--plate); border: 1px solid var(--edge); border-radius: 6px; padding: 12px 14px; margin: 0 0 8px; cursor: pointer; font-family: "Barlow", sans-serif; font-size: 16px; letter-spacing: 0; text-transform: none; color: var(--chalk); }
-        .opt:has(input:checked) { border-color: var(--tape); }
-        .opt input { margin: 3px 0 0; accent-color: var(--tape); }
-        .opt small { display: block; color: var(--ash); font-size: 14px; margin-top: 2px; }
-
-        .banner { border-radius: 6px; padding: 12px 14px; font-size: 15px; margin: 18px 0 0; border: 1px solid; }
-        .banner.ok { border-color: var(--lift); color: var(--lift); background: rgba(67,209,122,.08); }
-        .banner.err { border-color: var(--fault); color: #ffb3b3; background: rgba(255,95,95,.08); }
-        .banner.note { border-color: var(--edge); color: var(--chalk); background: var(--plate); }
-        #mobile { display: none; }
-
-        .strip { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--edge); }
-        .strip p { color: var(--ash); font-size: 15px; max-width: none; }
-        .strip a { white-space: nowrap; }
-        sup a { text-decoration: none; color: var(--tape); font-weight: 700; padding: 14px; margin: -14px; }
-        .preview { margin: 0 0 18px; }
-        .tip { margin-top: 8px; color: var(--ash); font-size: 15px; }
-        .tip a { color: var(--ash); text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 3px; }
-        .tip a:hover { color: var(--tape); text-decoration-color: var(--tape); }
-        table { width: 100%; border-collapse: collapse; font-size: 15px; }
-        th { font-family: "Barlow Condensed", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ash); font-size: 15px; }
-        th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--edge); vertical-align: top; }
-        .small { font-size: 13px; color: var(--ash); font-family: ui-monospace, Menlo, monospace; }
-        @media (prefers-reduced-motion: no-preference) { .btn, .copy, .opt { transition: filter .15s, border-color .15s, color .15s, box-shadow .15s; } }
-        @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px minmax(0, 1fr); gap: 14px; } .btn { padding-inline: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
-      </style>
-    </head>
-    <body>
-      <main data-page="${page}">${body}</main>
-    </body>
-  </html>`;
+const STATIC_PATHS = new Set(["/favicon.png", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/og.png", ...ART_NAMES.map((name) => `/art/${name}.webp`)]);
 
 // ---------- static bits ----------
 app.get("/favicon.png", (c) =>
@@ -211,6 +86,9 @@ app.get("/og.png", (c) =>
   c.body(ogPngBytes(), 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }),
 );
 
+for (const name of ART_NAMES)
+  app.get(`/art/${name}.webp`, (c) => c.body(artBytes(name), 200, { "content-type": "image/webp", "cache-control": "public, max-age=86400" }));
+
 // ---------- /start — the link the operator sends ----------
 /**
  * Claude's own "Add custom connector" dialog with the name and address filled
@@ -222,46 +100,47 @@ const addToClaudeUrl = (origin: string) =>
 
 function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator: string, tip: string | null, nonce: string) {
   return layout(
-    html`<h1>Connect Hevy<br />to Claude.</h1>
+    html`${connectTitle("Claude")}
+      <div class="say">
       <p class="lede">Build routines, add exercises, log workouts, and pull your whole Hevy history into any<sup><a href="#any-ai">*</a></sup> AI assistant.</p>
       ${inviteState === "ok" ? html`<div class="banner ok">Invite saved. Follow the steps below.</div>` : ""}
       ${inviteState === "bad" ? html`<div class="banner err">This invite link isn't right. Open the original link exactly as it was sent to you.</div>` : ""}
-      <div id="mobile" class="banner note">Open this link on a computer. You can't finish setup on a phone.</div>
+      <div class="pre"><span class="k">Before you start</span><p id="mobile">Open this link on a computer. You can't finish setup on a phone.</p><p>You need Hevy Pro to get a key.</p></div>
+      </div>
+      ${line}
 
-      <div class="pre"><span class="k">Before you start</span><p>You need Hevy Pro to get a key.</p></div>
-
-      <ol class="rail">
+      <ol class="run rail">
         <li class="step">
-          <span class="plate">1</span>
+          ${plate(1)}
           <div class="body">
             <h2>Copy your Hevy key</h2>
-            <p>On Hevy's website, go to Settings → <b>Developer</b>. Copy the key next to Revoke. It stays there until you revoke it.</p>
-            <a class="btn ghost" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page&nbsp;↗</a>
+            <a class="text-btn" href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer ${out("page")}</a>
+            <p>Copy the key next to Revoke. It stays there until you revoke it.</p>
           </div>
         </li>
         <li class="step">
-          <span class="plate">2</span>
+          ${plate(2)}
           <div class="body">
             <h2>Add the connector to Claude</h2>
-            <p>This opens Claude with the name and address filled in. Check them, keep the sign-in settings it suggests, and continue.</p>
-            <a class="btn ghost" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">Add to Claude&nbsp;↗</a>
-            <p style="margin-top:14px">Or add it by hand: in Claude, go to <b>Customize → Connectors → + → Add custom connector</b>, paste this address, and name it Hevy.</p>
+            <p>This opens Claude with the name and address filled in. Check them, keep the <span class="keep">sign-in</span> settings it suggests, and continue.</p>
+            <a class="btn" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">${out("Add to Claude")}</a>
+            <p>Or add it by hand: in Claude, go to <b>Customize${to} Connectors${to} +${to} Add custom connector</b>, paste this address, and name it Hevy.</p>
             <div class="url"><code>${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button" data-url="${origin}/mcp">Copy</button></div>
-            <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
+            <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings${to} Connectors. Once it's set up, you can use it on your phone.</p>
           </div>
         </li>
         <li class="step">
-          <span class="plate">3</span>
+          ${plate(3)}
           <div class="body">
             <h2>Connect your account</h2>
-            <p>Claude opens this server's connection page. Paste your key, choose Read only or Read + write, then select Connect.</p>
+            <p>Claude opens this server's connection page. Paste your key there.</p>
           </div>
         </li>
       </ol>
 
       <section class="strip">
         <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT on the web (Business, Enterprise, and Edu plans) and Cursor: add the same address in that app.</p>
-        <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
+        <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
         ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
       </section>
       <script nonce="${nonce}">
@@ -305,23 +184,26 @@ app.get("/privacy", (c) => {
   return c.html(
     layout(
       html`<h1>What this<br />server keeps.</h1>
+        ${line}
+        <div class="run words">
         <p><b>Your Hevy API key.</b> Stored encrypted in Cloudflare. Only your connected app can unlock it, and only while a request is on its way to Hevy. It is never logged and never stored in the clear.</p>
         <p><b>Your name and connection details.</b> Your Hevy display name, one-way fingerprints of your account and key, the date you connected, and the app you used. That is how ${operator} sees who is connected, and how you reconnect later.</p>
         <p><b>Not your workouts.</b> Nothing from your training log is stored here; requests go to Hevy and back. One exception: your exercise list is cached for six hours so the server doesn't ask Hevy for it on every search.</p>
-        <h2 style="margin-top:28px">How long</h2>
+        <h2>How long</h2>
         <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again.</p>
         <p>Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. "Disconnect from Hevy everywhere" deletes your name, those dates and the key's fingerprint too.</p>
         <p>Either way, a note that the connection ended stays for up to a year: a one-way fingerprint of your account, the connection's id, and the time. Never your key or name.</p>
-        <h2 style="margin-top:28px">Who can read it</h2>
+        <h2>Who can read it</h2>
         <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.</p>
-        <h2 style="margin-top:28px">Leaving</h2>
+        <h2>Leaving</h2>
         <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection and its copy of your key; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app and every stored copy of your key, and your name with them.</p>
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
-          <p><a class="alone" href="/start">← Back to the start page</a></p>
+          <p><a class="alone" href="/start">${back} Back to the start page</a></p>
           ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
-        </section>`,
+        </section>
+        </div>`,
       "What this server keeps",
       "privacy",
       { origin: new URL(c.req.url).origin, description: "Your Hevy API key, encrypted per connection, nothing else. What this server stores, for how long, and how to leave." },
@@ -338,6 +220,8 @@ interface ConnectPageOpts {
   operator: string;
   nonce: string;
   error?: string;
+  /** Which box the error is about, when it's about one. */
+  wrong?: "key" | "invite";
   canWrite?: boolean;
   /** Render-only: the button is disabled and a banner says so. */
   preview?: boolean;
@@ -345,34 +229,38 @@ interface ConnectPageOpts {
 
 function connectPage(o: ConnectPageOpts) {
   const who = describeClient(o.client);
+  const mark = (box: "key" | "invite") => (o.wrong === box ? html` aria-invalid="true" aria-describedby="err"` : "");
   return layout(
-    html`<h1>Connect Hevy<br />to ${o.client}.</h1>
+    html`${connectTitle(o.client)}
+      <div class="say">
       <p class="lede">You're connecting <b>${who}</b> to your own Hevy account. No one else's account is involved.</p>
       ${o.preview ? html`<div class="banner note preview">Preview only. The real version of this page opens from ${o.client} when you add the connector.</div>` : ""}
-      ${o.error ? html`<div class="banner err">${o.error}</div>` : ""}
-      <form action="/approve" method="POST" id="f">
+      </div>
+      ${line}
+      <form class="run joined" action="/approve" method="POST" id="f">
+        ${o.error ? html`<div class="banner err" id="err">${withArrows(o.error)}</div>` : ""}
         <input type="hidden" name="oauthReqInfo" value="${JSON.stringify(o.req)}" />
         <label for="hevy_key">Hevy API key</label>
         <div class="field">
           <input type="text" id="hevy_key" name="hevy_key" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required />
+                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required${mark("key")} />
           <button type="button" id="toggle" class="toggle" aria-label="Hide key">Hide</button>
         </div>
-        <p class="fine" style="margin-top:8px">On Hevy's website, go to Settings → Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer page&nbsp;↗</a></p>
+        <p class="fine" style="margin-top:10px">On Hevy's website, go to Settings${to} Developer and copy your key. Hevy Pro is required. <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Open Hevy's Developer ${out("page")}</a></p>
         ${o.showInvite
           ? html`<label for="invite">Invite code</label>
-              <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-              <p class="fine" style="margin-top:8px">Paste the invite code, or open the invite link in this browser and return here. If you connected before with this same key, leave it blank.</p>`
+              <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"${mark("invite")} />
+              <p class="fine" style="margin-top:10px">Paste the invite code, or open the invite link in this browser and return here. If you connected before with this same key, leave it blank.</p>`
           : ""}
         <fieldset>
           <legend>Choose access</legend>
           <label class="opt"><input type="radio" name="can_write" value="on" ${o.canWrite === false ? "" : "checked"} /><span>Read + write<small>${o.client} can log workouts and build routines as well as read them. Hevy has no undo. Editing a saved workout replaces what was there.</small></span></label>
           <label class="opt"><input type="radio" name="can_write" value="" ${o.canWrite === false ? "checked" : ""} /><span>Read only<small>${o.client} can view your workouts, routines, and measurements but can't change them.</small></span></label>
         </fieldset>
-        <button type="submit" class="btn wide" id="submit" ${o.preview ? "disabled" : ""}>Connect</button>
+        <button type="submit" class="btn wide${o.preview ? " off" : ""}" id="submit" ${o.preview ? "disabled" : ""}>Connect</button>
       </form>
       <section class="strip">
-        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, tell ${who} "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
+        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, tell ${who} "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
       </section>
       <script nonce="${o.nonce}">
         (function () {
@@ -391,7 +279,8 @@ function connectPage(o: ConnectPageOpts) {
 
 const expiredPage = () =>
   layout(
-    html`<h1>Connection page expired.</h1>
+    html`${dial("empty")}
+      <h1>Connection page expired.</h1>
       <p>Return to your assistant and choose Connect again. If this keeps happening, open <a href="/start">the start page</a> and follow the steps again.</p>`,
     "Connection page expired",
     "expired",
@@ -399,7 +288,8 @@ const expiredPage = () =>
 
 const refusalPage = (operator: string) =>
   layout(
-    html`<h1>We didn't recognise<br />this app.</h1>
+    html`${dial("empty")}
+      <h1>We didn't recognise<br />this app.</h1>
       <p>This server connects only to Claude, ChatGPT, Claude Code, and Cursor, so it did not show the key form. If you are using one of those apps, tell ${operator}.</p>`,
     "App not recognised",
     "refused",
@@ -474,10 +364,10 @@ const returnPage = (redirectTo: string, client: string) => html`<!doctype html>
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>Back to ${client}</title>
       <style>
-        :root { color-scheme: dark; }
-        body { margin: 0; padding: 56px 22px; background: #0b0d11; color: #f3efe6; font: 17px/1.5 "Helvetica Neue", Arial, sans-serif; }
+        :root { color-scheme: light; }
+        body { margin: 0; padding: 56px 22px; background: #ff2f8e; color: #1c0408; font: 17px/1.5 "Helvetica Neue", Arial, sans-serif; }
         main { max-width: 640px; margin: 0 auto; }
-        a { color: inherit; text-decoration-color: #ff7a1a; text-underline-offset: 3px; }
+        a { color: inherit; text-underline-offset: 3px; }
         .later { visibility: hidden; animation: show 0s 8s forwards; }
         @keyframes show { to { visibility: visible; } }
       </style>
@@ -507,7 +397,8 @@ app.post("/approve", async (c) => {
     log("approve.throttled", { fails, rateLimited: !rl.success });
     return c.html(
       layout(
-        html`<h1>Too many tries.</h1>
+        html`${dial("full")}
+          <h1>Too many tries.</h1>
           <p>Wait ${tooManyFails ? "an hour" : "a minute"}, then try again. If it still fails, tell ${operatorName(c.env)}.</p>`,
         "Too many tries",
         "throttled",
@@ -550,7 +441,7 @@ app.post("/approve", async (c) => {
   if (typedOk) c.header("Set-Cookie", cookie(INVITE_COOKIE, typedInvite, 365 * DAY));
 
   const again = (error: string, status: 400 | 401 | 403 | 503) =>
-    c.html(connectPage({ origin, client, req: req as AuthRequest, showInvite: inviteRequired && !inviteOk, operator: operatorName(c.env), nonce: c.get("nonce"), error, canWrite }), status);
+    c.html(connectPage({ origin, client, req: req as AuthRequest, showInvite: inviteRequired && !inviteOk, operator: operatorName(c.env), nonce: c.get("nonce"), error, wrong: status === 503 ? undefined : status === 403 ? "invite" : "key", canWrite }), status);
 
   if (!UUID_RE.test(key)) {
     return again(
@@ -654,10 +545,12 @@ async function ownerOk(c: Context<{ Bindings: AppEnv; Variables: Vars }>): Promi
 
 const adminLoginPage = (error?: string) =>
   layout(
-    html`<div class="eyebrow">Hevy → Claude · owner</div>
+    html`<div class="say"><div class="eyebrow">Hevy${to} Claude · owner</div>
       <h1>Owner sign-in.</h1>
-      ${error ? html`<div class="banner err">${error}</div>` : ""}
-      <form method="POST" action="/admin/login">
+      </div>
+      ${line}
+      <form class="run joined" method="POST" action="/admin/login">
+        ${error ? html`<div class="banner err">${error}</div>` : ""}
         <label for="token">Owner token</label>
         <input type="password" id="token" name="token" autocomplete="off" required />
         <button type="submit" class="btn wide">Sign in</button>
@@ -748,7 +641,7 @@ app.get("/admin", async (c) => {
   );
   return c.html(
     layout(
-      html`<div class="eyebrow">Hevy → Claude · owner</div>
+      html`<div class="eyebrow">Hevy${to} Claude · owner</div>
         <h1>Connected accounts</h1>
         <p class="fine">Connections: ${grants.length}${truncated ? ` (showing the first ${ADMIN_LIST_CAP})` : ""}; a person who reconnected an app appears once per connection. <b>Disconnect app</b> disconnects that app and deletes the key stored with that connection; the person can reconnect from /start. <b>Remove person</b> disconnects all of their apps and forgets their account${inviteOn ? ", so they will need the invite link to reconnect" : ""}.</p>
         <div style="overflow-x:auto;margin-top:18px">

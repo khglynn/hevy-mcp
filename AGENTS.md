@@ -64,7 +64,9 @@ Nothing deploys on merge: there is no deploy workflow, so production moves only 
 
 ## Brand assets
 
-`assets/` holds the source HTML and rendered PNGs for the link-preview card (`/og.png`) and the icon (`/favicon.png`, `/apple-touch-icon.png`); the bytes are embedded as base64 in `src/og-image.ts` and `src/favicon.ts`. `assets/README.md` has the re-render recipe. Pages that people paste into chats (start, connect, privacy) pass a `ShareMeta` to `layout()`, which emits the `og:*` and `twitter:card` tags with an absolute image URL.
+The pages wear the copper plumbing and hot pink of the MCP tab on lift.kevinhg.com. `src/layout.ts` holds the frame, the stylesheet and what the look means; `assets/copper.mjs` draws the pipework and packs it into `src/art.ts` (run it after a change to the drawing, never edit `art.ts`). The page that hands the browser back to the app takes its colours and nothing else: anything it loaded would hold up the return.
+
+`assets/` also holds the source HTML and rendered PNGs for the link-preview card (`/og.png`) and the icon (`/favicon.png`, `/apple-touch-icon.png`); the bytes are embedded as base64 in `src/og-image.ts` and `src/favicon.ts`. `assets/README.md` has the re-render recipe. Pages that people paste into chats (start, connect, privacy) pass a `ShareMeta` to `layout()`, which emits the `og:*` and `twitter:card` tags with an absolute image URL.
 
 ## Testing
 
