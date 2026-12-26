@@ -39,6 +39,7 @@ import {
   memberKeyFor,
   operatorName,
   randomToken,
+  revokeConnection,
   forgetPerson,
   sha256Hex,
   tipUrl,
@@ -184,7 +185,6 @@ const layout = (body: unknown, title: string, page: string, share?: ShareMeta) =
         th { font-family: "Barlow Condensed", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ash); font-size: 15px; }
         th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--edge); vertical-align: top; }
         .small { font-size: 13px; color: var(--ash); font-family: ui-monospace, Menlo, monospace; }
-        .stamp { font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: clamp(64px, 14vw, 110px); line-height: .9; text-transform: uppercase; color: var(--tape); margin: 0 0 8px; }
         @media (prefers-reduced-motion: no-preference) { .btn, .copy, .opt { transition: filter .15s, border-color .15s, color .15s, box-shadow .15s; } }
         @media (max-width: 480px) { main { padding: 36px 16px 56px; } .step { grid-template-columns: 46px minmax(0, 1fr); gap: 14px; } .btn { padding-inline: 14px; } .plate { width: 46px; height: 46px; font-size: 21px; } .rail::before { left: 21px; } }
       </style>
@@ -212,6 +212,14 @@ app.get("/og.png", (c) =>
 );
 
 // ---------- /start — the link the operator sends ----------
+/**
+ * Claude's own "Add custom connector" dialog with the name and address filled
+ * in; the person still confirms it there. Without a name Claude makes one up
+ * from the address. Format: https://claude.com/docs/connectors/building/directory-vs-custom
+ */
+const addToClaudeUrl = (origin: string) =>
+  `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Hevy&connectorUrl=${encodeURIComponent(`${origin}/mcp`)}`;
+
 function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator: string, tip: string | null, nonce: string) {
   return layout(
     html`<h1>Connect Hevy<br />to Claude.</h1>
@@ -235,7 +243,9 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
           <span class="plate">2</span>
           <div class="body">
             <h2>Add the connector to Claude</h2>
-            <p>In Claude, go to <b>Customize → Connectors → + → Add custom connector</b>. Paste the address below. Claude fills in the sign-in settings; keep the defaults and continue.</p>
+            <p>This opens Claude with the name and address filled in. Check them, keep the sign-in settings it suggests, and continue.</p>
+            <a class="btn ghost" href="${addToClaudeUrl(origin)}" target="_blank" rel="noopener noreferrer">Add to Claude&nbsp;↗</a>
+            <p style="margin-top:14px">Or add it by hand: in Claude, go to <b>Customize → Connectors → + → Add custom connector</b>, paste this address, and name it Hevy.</p>
             <div class="url"><code>${origin}<wbr />/mcp</code><button class="copy" id="copy" type="button" data-url="${origin}/mcp">Copy</button></div>
             <p class="fine">Personal Claude plans work, including Free, which allows one custom connector. On Team or Enterprise, an Owner must add it first under Organization settings → Connectors. Set it up on the web or desktop app; then you can use it on your phone.</p>
           </div>
@@ -250,7 +260,7 @@ function startPage(origin: string, inviteState: "ok" | "bad" | "none", operator:
       </ol>
 
       <section class="strip">
-        <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT (full access on Business, Enterprise, and Edu; read-only on Pro) and Cursor: add the same address in that app.</p>
+        <p id="any-ai">* Claude on the web, desktop, or Claude Code. Also ChatGPT on the web (Business, Enterprise, and Edu plans) and Cursor: add the same address in that app.</p>
         <p>This server runs on ${operator}'s Cloudflare account. It stores your key in encrypted form and uses it only to reach Hevy for you. ${operator} could technically read the key. To leave, tell Claude "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long →</a></p>
         ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}
       </section>
@@ -299,11 +309,13 @@ app.get("/privacy", (c) => {
         <p><b>Your name and connection details.</b> Your Hevy display name, one-way fingerprints of your account and key, the date you connected, and the app you used. That is how ${operator} sees who is connected, and how you reconnect later.</p>
         <p><b>Not your workouts.</b> Nothing from your training log is stored here; requests go to Hevy and back. One exception: your exercise list is cached for six hours so the server doesn't ask Hevy for it on every search.</p>
         <h2 style="margin-top:28px">How long</h2>
-        <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again. Disconnecting deletes everything sooner.</p>
+        <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again.</p>
+        <p>Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. "Disconnect from Hevy everywhere" deletes your name, those dates and the key's fingerprint too.</p>
+        <p>Either way, a note that the connection ended stays for up to a year: a one-way fingerprint of your account, the connection's id, and the time. Never your key or name.</p>
         <h2 style="margin-top:28px">Who can read it</h2>
-        <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy's developer access is unofficial: Hevy may change or remove it.</p>
+        <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.</p>
         <h2 style="margin-top:28px">Leaving</h2>
-        <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app, delete the stored key, and forget you.</p>
+        <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection and its copy of your key; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app and every stored copy of your key, and your name with them.</p>
         <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
@@ -438,18 +450,45 @@ async function bumpFails(env: AppEnv, key: string): Promise<void> {
   await env.OAUTH_KV.put(key, String(n), { expirationTtl: 60 * 60 });
 }
 
-function successPage(name: string, redirectTo: string, canWrite: boolean, client: string, operator: string, tip: string | null) {
-  return layout(
-    html`<meta http-equiv="refresh" content="4;url=${redirectTo}" />
-      <div class="stamp">Connected</div>
-      <h2>Connected as ${name || "your Hevy account"}</h2>
-      <p>${canWrite ? `You can now ask ${client} to read your workouts and add or edit them.` : `${client} can now read your workouts. To let it add or edit them, reconnect and choose Read + write.`}</p>
-      <p class="fine">Returning to ${client}… If nothing happens, <a href="${redirectTo}">continue</a>. Wrong Hevy account? <a href="/start">Start over</a>.</p>
-      ${tip ? html`<p class="tip">Built by ${operator}. <a href="${tip}" target="_blank" rel="noopener noreferrer">Buy him a coffee?</a></p>` : ""}`,
-    "Connected",
-    "connected",
-  );
-}
+/**
+ * The last hop. `redirectTo` carries the code the client still has to exchange,
+ * so nothing is connected until the browser gets there: this page leaves at
+ * once, loads nothing (a refresh waits for the page's own files), and never
+ * says "connected". The client says that, once it is true.
+ *
+ * A page and not a 302, because browsers hold a redirect that follows a form
+ * POST to the form's own `form-action`, which is 'self' here to keep the key
+ * from being posted anywhere else. It also leaves something to read, and a
+ * link, when the client is an app (cursor://) and the tab stays behind.
+ *
+ * The link repeats the same code, and a code works once: used again, it ends
+ * the connection the first use made. So it stays hidden, and can't be tapped,
+ * for the eight seconds a client may take to answer. CSS alone does that, so
+ * the page still loads and runs nothing.
+ */
+const returnPage = (redirectTo: string, client: string) => html`<!doctype html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8" />
+      <meta http-equiv="refresh" content="0;url=${redirectTo}" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Back to ${client}</title>
+      <style>
+        :root { color-scheme: dark; }
+        body { margin: 0; padding: 56px 22px; background: #0b0d11; color: #f3efe6; font: 17px/1.5 "Helvetica Neue", Arial, sans-serif; }
+        main { max-width: 640px; margin: 0 auto; }
+        a { color: inherit; text-decoration-color: #ff7a1a; text-underline-offset: 3px; }
+        .later { visibility: hidden; animation: show 0s 8s forwards; }
+        @keyframes show { to { visibility: visible; } }
+      </style>
+    </head>
+    <body>
+      <main data-page="returning">
+        <p>Taking you back to ${client} to finish connecting…</p>
+        <p class="later">Nothing happened? <a href="${redirectTo}">Continue to ${client}</a></p>
+      </main>
+    </body>
+  </html>`;
 
 app.post("/approve", async (c) => {
   const origin = new URL(c.req.url).origin;
@@ -463,12 +502,13 @@ app.post("/approve", async (c) => {
     rateLimit(c.env.APPROVE_RL, ip),
     c.env.OAUTH_KV.get(failKey).then((v) => Number(v ?? 0)),
   ]);
-  if (!rl.success || fails >= MAX_FAILS_PER_HOUR) {
+  const tooManyFails = fails >= MAX_FAILS_PER_HOUR; // bumpFails keeps the count for an hour after the last one
+  if (!rl.success || tooManyFails) {
     log("approve.throttled", { fails, rateLimited: !rl.success });
     return c.html(
       layout(
         html`<h1>Too many tries.</h1>
-          <p>Wait one minute, then try again. If it still fails, tell ${operatorName(c.env)}.</p>`,
+          <p>Wait ${tooManyFails ? "an hour" : "a minute"}, then try again. If it still fails, tell ${operatorName(c.env)}.</p>`,
         "Too many tries",
         "throttled",
       ),
@@ -554,34 +594,41 @@ app.post("/approve", async (c) => {
   // The OAuth user id (`hevy_` + hash of Hevy's id), the first segment of every token; see HevyProps.hevyUserId.
   const userId = await deriveUserId(user.id);
   const memberRecordKey = `member:${userId}`;
-  const existing = await c.env.OAUTH_KV.get<{ firstConnectedAt?: string }>(memberRecordKey, "json");
-
   const now = new Date().toISOString();
   const fingerprint = await keyFingerprint(key);
-  const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
-    request: req,
-    userId,
-    metadata: { name: user.name, client, canWrite, connectedAt: now, keyFingerprint: fingerprint },
-    scope: req.scope,
-    props: { v: PROPS_VERSION, hevyApiKey: key, keyFingerprint: fingerprint, hevyUserId: userId, name: user.name, canWrite, client },
-    // The library default revokes this person's earlier grants for the same
-    // client id + redirect URI. Claude.ai is ONE client id for every claude.ai
-    // account, so with the default a second claude.ai account connecting the
-    // same Hevy key silently logged the first one out (Worker logs, 2026-09-02:
-    // 401, refresh 400, "Authentication required"). Every connection is its
-    // own grant; stale ones expire with their refresh token.
-    revokeExistingGrants: false,
-  });
-  await Promise.all([
-    c.env.OAUTH_KV.put(
-      memberRecordKey,
-      JSON.stringify({ name: user.name, firstConnectedAt: existing?.firstConnectedAt ?? now, lastConnectedAt: now }),
-      { expirationTtl: 365 * DAY }, // the privacy page promises a year; each connect restarts it
-    ),
-    c.env.OAUTH_KV.put(memberKey, userId, { expirationTtl: 365 * DAY }),
-  ]);
-  log("approve.connected", { userId, client, canWrite, returning: !!existing });
-  return c.html(successPage(user.name, redirectTo, canWrite, client, operatorName(c.env), tipUrl(c.env)));
+  // The membership record goes first: after the grant exists nothing is left
+  // that can fail, so a failure here always means "not connected".
+  let redirectTo: string;
+  try {
+    const existing = await c.env.OAUTH_KV.get<{ firstConnectedAt?: string }>(memberRecordKey, "json");
+    await Promise.all([
+      c.env.OAUTH_KV.put(
+        memberRecordKey,
+        JSON.stringify({ name: user.name, firstConnectedAt: existing?.firstConnectedAt ?? now, lastConnectedAt: now }),
+        { expirationTtl: 365 * DAY }, // the privacy page promises a year; each connect restarts it
+      ),
+      c.env.OAUTH_KV.put(memberKey, userId, { expirationTtl: 365 * DAY }),
+    ]);
+    ({ redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
+      request: req,
+      userId,
+      metadata: { name: user.name, client, canWrite, connectedAt: now, keyFingerprint: fingerprint },
+      scope: req.scope,
+      props: { v: PROPS_VERSION, hevyApiKey: key, keyFingerprint: fingerprint, hevyUserId: userId, name: user.name, canWrite, client },
+      // The library default revokes this person's earlier grants for the same
+      // client id + redirect URI. Claude.ai is ONE client id for every claude.ai
+      // account, so with the default a second claude.ai account connecting the
+      // same Hevy key silently logged the first one out (Worker logs, 2026-09-02:
+      // 401, refresh 400, "Authentication required"). Every connection is its
+      // own grant; stale ones expire with their refresh token.
+      revokeExistingGrants: false,
+    }));
+    log("approve.connected", { userId, client, canWrite, returning: !!existing });
+  } catch (e) {
+    log("approve.complete_failed", { client, error: String(e) });
+    return again(`Your key is fine, but the connection couldn't be completed, so nothing is connected. Paste your key and select Connect to try again. If it keeps failing, start again from ${client}.`, 503);
+  }
+  return c.html(returnPage(redirectTo, client));
 });
 
 // ---------- /admin — owner only ----------
@@ -729,7 +776,7 @@ app.post("/admin/revoke", async (c) => {
   const userId = String(body.userId ?? "");
   const grantId = String(body.grantId ?? "");
   if (userId && grantId) {
-    await c.env.OAUTH_PROVIDER.revokeGrant(grantId, userId);
+    await revokeConnection(c.env, userId, grantId);
     log("admin.revoked", { userId, grantId });
   }
   return c.redirect("/admin");
@@ -742,7 +789,7 @@ app.post("/admin/remove", async (c) => {
   const userId = String(body.userId ?? "");
   if (userId) {
     const { revoked, keysForgotten } = await forgetPerson(c.env, userId);
-    log("admin.removed", { userId, revoked, keysForgotten });
+    log("admin.removed", { userId, revoked: revoked.length, keysForgotten });
   }
   return c.redirect("/admin");
 });

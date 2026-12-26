@@ -54,6 +54,9 @@ const form = (obj) => new URLSearchParams(obj).toString();
 const unescape = (h) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const textOf = async (r) => unescape(await r.text());
 
+/** Where /approve sends the browser, only if it leaves at once: a page that waits first is the early "Connected" bug. */
+const handedBack = (page) => page.match(/http-equiv="refresh" content="0;url=([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
+
 async function main() {
   console.log(`smoke → ${BASE}`);
 
@@ -65,7 +68,8 @@ async function main() {
   check("AS metadata: offline_access advertised (ChatGPT keys refresh on it)", Array.isArray(as.scopes_supported) && as.scopes_supported.includes("offline_access"), JSON.stringify(as.scopes_supported));
   check("AS metadata: logo_uri injected", typeof as.logo_uri === "string" && as.logo_uri.endsWith("/favicon.png"));
   const prm = await fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`);
-  check("PRM (path-specific) 200", prm.status === 200);
+  const prmBody = await prm.json().catch(() => ({}));
+  check("PRM (path-specific) 200, named Hevy, for this address", prm.status === 200 && prmBody.resource_name === "Hevy" && prmBody.resource === `${new URL(as.issuer).origin}/mcp`, JSON.stringify(prmBody));
 
   // --- unauthenticated /mcp ---
   const noauth = await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
@@ -80,6 +84,9 @@ async function main() {
   check("/start 200 with the /mcp URL", start.status === 200 && startHtml.includes(`${issuerOrigin}/mcp`), `issuer=${issuerOrigin}`);
   check("/start sets security headers", start.headers.get("x-content-type-options") === "nosniff" && (start.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'none'"));
   check("/start renders the three-plate rail", (startHtml.match(/class="plate"/g) ?? []).length === 3);
+  const add = startHtml.match(/href="(https:\/\/claude\.ai\/customize\/connectors[^"]+)"/)?.[1];
+  const prefill = add ? new URL(unescape(add)).searchParams : new URLSearchParams();
+  check("/start has an Add to Claude link with the name and address filled in", prefill.get("modal") === "add-custom-connector" && prefill.get("connectorName") === "Hevy" && prefill.get("connectorUrl") === `${issuerOrigin}/mcp`, add);
   let inviteCookie = "";
   if (INVITE) {
     const badInvite = await fetch(`${BASE}/start?invite=definitely-wrong`);
@@ -177,9 +184,8 @@ async function main() {
 
   // --- real key: read-only grant ---
   const ok = await post({ oauthReqInfo, hevy_key: HEVY_API_KEY }, inviteCookie);
-  const okHtml = await ok.text();
-  check("/approve with real key → Connected page", ok.status === 200 && okHtml.includes("Connected as"));
-  const redir = okHtml.match(/url=([^"]+)"/)?.[1]?.replace(/&amp;/g, "&");
+  const redir = handedBack(await ok.text());
+  check("/approve with real key → straight back to the client", ok.status === 200 && !!redir);
   const code = redir ? new URL(redir).searchParams.get("code") : null;
   check("… carries an auth code back to the client", !!code);
   check("… state round-trips", redir ? new URL(redir).searchParams.get("state") === "smoke-state" : false);
@@ -266,9 +272,9 @@ async function main() {
   const info2 = (await authz2.text()).match(/name="oauthReqInfo" value="([^"]+)"/)?.[1]?.replace(/&quot;/g, '"').replace(/&amp;/g, "&") ?? "";
   // returning member: no invite cookie needed this time
   const ok2 = await post({ oauthReqInfo: info2, hevy_key: HEVY_API_KEY, can_write: "on" });
-  const html2 = await ok2.text();
-  check("returning member connects without invite, with writes", ok2.status === 200 && html2.includes("add or edit"));
-  const code2 = new URL((html2.match(/url=([^"]+)"/)?.[1] ?? "").replace(/&amp;/g, "&"), BASE).searchParams.get("code");
+  const redir2 = handedBack(await ok2.text());
+  check("returning member connects without invite", ok2.status === 200 && !!redir2);
+  const code2 = redir2 ? new URL(redir2).searchParams.get("code") : null;
   const tok2 = await fetch(`${BASE}/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form({ grant_type: "authorization_code", code: code2 ?? "", redirect_uri: redirectUri, client_id: clientId, code_verifier: v2 }) }).then((r) => r.json());
   const list2 = await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${tok2.access_token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/list", params: {} }) }).then((r) => r.text());
   check("write grant lists create_workout", list2.includes('"create_workout"'));

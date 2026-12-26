@@ -14,7 +14,7 @@
  *                     the public repo; unset, the pages say "the person who
  *                     runs this server".
  *   TIP_URL         — optional. An https link (Buy Me a Coffee, Ko-fi) shown
- *                     lightly on the start, connected, and privacy pages.
+ *                     lightly on the start and privacy pages.
  *
  * Deploying to your own account: replace the KV namespace id below with the
  * one `wrangler kv namespace create OAUTH_KV` prints, change or drop the
@@ -63,6 +63,9 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Cloudflare's own request log records the URL, and an invite link carries
+    // its code in the query string. The default for this is false.
+    "redact_query_string": true
   }
 }

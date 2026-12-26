@@ -9,9 +9,6 @@
  *  - Template search is the most-called tool and reads the whole template
  *    list (one upstream request per 100 templates), so the list is cached
  *    per user in KV.
- *
- * No constructor parameter properties in this file: `test/hevy.test.mjs`
- * imports it straight into Node, which strips types but can't rewrite those.
  */
 
 const BASE = "https://api.hevyapp.com/v1";
@@ -39,9 +36,9 @@ export interface HevyUser {
  * retries: a 401 here means "Hevy rejected the key", and that is the answer.
  */
 export async function validateHevyKey(apiKey: string): Promise<HevyUser> {
-  const res = await fetch(`${BASE}/user/info`, { headers: { "api-key": apiKey }, signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(`${BASE}/user/info`, { headers: { "api-key": apiKey }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
   const text = await res.text();
-  if (!res.ok) throw new HevyError(res.status, text);
+  if (!res.ok) throw new HevyError(res.status, text.replaceAll(apiKey, "[key]"));
   let data: Partial<HevyUser> | undefined;
   try {
     data = (JSON.parse(text) as { data?: Partial<HevyUser> }).data;
@@ -144,7 +141,9 @@ export class HevyClient {
     const maxAttempts = 4;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (Date.now() > this.deadline) throw new HevyError(429, "Rate limited: call budget exhausted");
-      const res = await fetch(url.toString(), { method, headers, body, signal: AbortSignal.timeout(PER_REQUEST_TIMEOUT_MS) });
+      // Never follow a redirect, here or above: the key goes in a header of
+      // Hevy's own, which fetch would carry along to wherever it was sent.
+      const res = await fetch(url.toString(), { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(PER_REQUEST_TIMEOUT_MS) });
 
       if (res.status === 429 && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get("retry-after"));
@@ -160,7 +159,8 @@ export class HevyClient {
       }
 
       const text = await res.text();
-      if (!res.ok) throw new HevyError(res.status, text);
+      // The tools show Hevy's own reason, so the key never gets to be part of one.
+      if (!res.ok) throw new HevyError(res.status, text.replaceAll(this.apiKey, "[key]"));
       return parseBody(text, method);
     }
     throw new HevyError(429, "Rate limited after retries");
