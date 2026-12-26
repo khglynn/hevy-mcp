@@ -31,8 +31,7 @@ git clone https://github.com/khglynn/hevy-mcp && cd hevy-mcp
 npm install
 npx wrangler kv namespace create OAUTH_KV     # paste the id into wrangler.jsonc
 # edit wrangler.jsonc: your KV id; change or delete the custom-domain "routes"
-# line; delete the "migrations" block (it is this deployment's history, not
-# yours); give the three rate-limit "namespace_id"s fresh integers — a reused id
+# line; give the three rate-limit "namespace_id"s fresh integers — a reused id
 # shares its counter with another Worker in your account
 OWNER=$(openssl rand -hex 16); echo "owner token: $OWNER"
 printf '%s' "$OWNER" | npx wrangler secret put OWNER_TOKEN        # optional, unlocks /admin

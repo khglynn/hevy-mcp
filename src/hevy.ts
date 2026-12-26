@@ -96,19 +96,38 @@ export interface TemplateSearchResult {
 }
 
 /**
- * A successful answer's body. A read must be JSON: anything else throws, so a garbled page is never
- * taken (or cached) as a short list. A write that isn't JSON comes back as its text (trimmed): Hevy
- * answers some writes with a bare id (createExerciseTemplate, below), and a write Hevy has saved must
- * never read as a failure, or the caller retries and saves it again.
+ * What a 2xx answer says: its JSON, or null for an empty one (all Hevy sends for a saved body
+ * measurement). Anything else, such as an error page sent as a success, throws: a read is never taken
+ * (or cached) as a short list, and a save is told as "not confirmed" (`fail()` in mcp.ts), never as
+ * saved and never as "try again". The status stays 200, so the log tells it from Hevy being down.
  */
-export function parseBody(text: string, method = "GET"): unknown {
-  if (!text) return null;
+function parseBody(text: string): unknown {
+  if (!text.trim()) return null;
   try {
     return JSON.parse(text);
-  } catch (e) {
-    if (method === "GET") throw e;
-    return text.trim();
+  } catch {
+    throw new HevyError(200, "the answer was not JSON");
   }
+}
+
+/** For a save: Express, which Hevy runs on, can put a status's own name in an otherwise empty body. */
+function parseSaved(text: string): unknown {
+  return /^(ok|created)$/i.test(text.trim()) ? null : parseBody(text);
+}
+
+/**
+ * The new exercise's id. Hevy's spec says `{"id": ...}`, but it answers the id as bare text
+ * ("ab09c224-8…", seen in the Worker's logs 2026-12-13 and 12-14; read as JSON, it made a saved
+ * exercise look failed until #37, 2026-12-22). Express sends bare text and error pages under one
+ * content type, so only the text tells them apart: one word with a digit in it, as every uuid has.
+ * Without an id nothing shows the exercise was saved, so that throws too.
+ */
+function parseCreatedId(text: string): { id: string | number } {
+  const bare = text.trim().replace(/^"(.*)"$/, "$1");
+  if (/^(?=.*\d)[\w-]+$/.test(bare)) return { id: bare };
+  const id = (parseSaved(text) as { id?: unknown } | null)?.id;
+  if ((typeof id === "string" && id) || typeof id === "number") return { id };
+  throw new HevyError(200, "the answer had no exercise id");
 }
 
 export class HevyClient {
@@ -124,7 +143,7 @@ export class HevyClient {
   private async request(
     method: string,
     path: string,
-    opts: { query?: Query; body?: unknown } = {},
+    opts: { query?: Query; body?: unknown; parse?: (text: string) => unknown } = {},
   ): Promise<any> {
     const url = new URL(BASE + path);
     for (const [k, v] of Object.entries(opts.query ?? {})) {
@@ -161,7 +180,7 @@ export class HevyClient {
       const text = await res.text();
       // The tools show Hevy's own reason, so the key never gets to be part of one.
       if (!res.ok) throw new HevyError(res.status, text.replaceAll(this.apiKey, "[key]"));
-      return parseBody(text, method);
+      return (opts.parse ?? (method === "GET" ? parseBody : parseSaved))(text);
     }
     throw new HevyError(429, "Rate limited after retries");
   }
@@ -288,16 +307,37 @@ export class HevyClient {
     });
   }
   /**
-   * Hevy's spec says this answers `{"id": ...}`, but it answers the new template's id as bare text
-   * ("ab09c224-8…", read in the Worker's logs 2026-12-13 and 12-14). Until 2026-12-14 that bare id
-   * went to JSON.parse and the tool reported "Something went wrong" after Hevy had already saved the
-   * exercise, so each retry made another copy. Either shape now comes back as `{ id }`.
+   * The cached library goes whether or not Hevy confirmed the save: an exercise that did land has to
+   * turn up in the next search, or it looks missing and gets made again.
    */
-  async createExerciseTemplate(exercise: unknown) {
-    const created = await this.request("POST", "/exercise_templates", { body: { exercise } });
-    if (this.cache) await this.cache.kv.delete(this.cache.key);
-    if (typeof created === "string" || typeof created === "number") return { id: String(created) };
-    return created;
+  async createExerciseTemplate(exercise: unknown): Promise<{ id: string | number; note?: string }> {
+    let created: { id: string | number };
+    let forgotten = false;
+    try {
+      created = await this.request("POST", "/exercise_templates", { body: { exercise }, parse: parseCreatedId });
+    } finally {
+      forgotten = await this.forgetTemplates();
+    }
+    if (forgotten) return created;
+    return { ...created, note: "Hevy saved this exercise. Search may not list it for a few hours, so use this id and do not create it again." };
+  }
+
+  /**
+   * Drops the cached library; false when it could not be. KV takes one write a second to a key, so of
+   * two exercises made at once the second drop is refused (429): it gets one more try, past that second.
+   */
+  private async forgetTemplates(): Promise<boolean> {
+    if (!this.cache) return true;
+    for (const waitMs of [0, 1_100]) {
+      if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
+      try {
+        await this.cache.kv.delete(this.cache.key);
+        return true;
+      } catch {
+        // Hevy's answer stands either way, so this never throws.
+      }
+    }
+    return false;
   }
   createBodyMeasurement(measurement: unknown) {
     return this.request("POST", "/body_measurements", { body: measurement });
