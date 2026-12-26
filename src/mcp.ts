@@ -96,8 +96,14 @@ function isToolResult(v: unknown): v is ReturnType<typeof errorResult> {
  * re-run OAuth. Without that, a revoked key means a connector that looks
  * healthy and errors forever.
  */
-async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
+async function fail(e: unknown, ctx: ToolContext, tool: string, isWrite: boolean) {
   const operator = operatorName(ctx.env);
+  const unanswered = () =>
+    errorResult(
+      isWrite
+        ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
+        : "Hevy didn't answer this time. Try again in a minute.",
+    );
   if (e instanceof HevyError) {
     if (e.status === 401) {
       // Confirm before tearing anything down: revoke only if the key itself is
@@ -136,13 +142,10 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
       log("hevy.rate_limited", { userId: ctx.props.hevyUserId });
       return errorResult("Hevy is receiving too many requests. Your key is fine. Wait a minute, then try again.");
     }
-    if (e.status >= 500 || e.status === 0) {
-      log("hevy.upstream_failure", { userId: ctx.props.hevyUserId, status: e.status, write: isWrite });
-      return errorResult(
-        isWrite
-          ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
-          : "Hevy didn't answer this time. Try again in a minute.",
-      );
+    // A 5xx, a redirect or a 200 that couldn't be read (hevy.ts, unreadable) says nothing either way.
+    if (!e.refused) {
+      log("hevy.upstream_failure", { userId: ctx.props.hevyUserId, tool, status: e.status, write: isWrite, answer: e.status === 200 ? e.body : undefined });
+      return unanswered();
     }
     // A 4xx with a reason: show only Hevy's own message, never the raw body.
     let reason = "";
@@ -156,14 +159,12 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
   }
   const msg = e instanceof Error ? e.message : String(e);
   if (/abort|timeout|network|fetch failed/i.test(msg)) {
-    log("hevy.network_failure", { userId: ctx.props.hevyUserId, write: isWrite });
-    return errorResult(
-      isWrite
-        ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
-        : "Hevy didn't answer this time. Try again in a minute.",
-    );
+    log("hevy.network_failure", { userId: ctx.props.hevyUserId, tool, write: isWrite });
+    return unanswered();
   }
-  log("tool.unexpected_error", { userId: ctx.props.hevyUserId, error: msg });
+  log("tool.unexpected_error", { userId: ctx.props.hevyUserId, tool, error: msg });
+  // Whatever broke, the save may already be in Hevy, so "try once more" is for reads alone.
+  if (isWrite) return unanswered();
   return errorResult(`Something went wrong while using Hevy. Try once more. If it happens again, tell ${operator}.`);
 }
 
@@ -196,9 +197,11 @@ function reg<S extends z.ZodRawShape>(
         ttlSeconds: TEMPLATE_CACHE_TTL,
       });
       const result = await handler(args, hevy);
-      return isToolResult(result) ? result : ok(result);
+      if (isToolResult(result)) return result;
+      // Hevy can answer a save with nothing at all, and a bare "null" doesn't read as saved.
+      return ok(result === null && !readOnly ? "Saved in Hevy." : result);
     } catch (e) {
-      return await fail(e, ctx, !readOnly);
+      return await fail(e, ctx, name, !readOnly);
     }
   };
   // Cast only at this boundary: the generic wrapper above erases the exact
