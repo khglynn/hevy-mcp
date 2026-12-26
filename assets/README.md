@@ -7,8 +7,15 @@
 | `og-card.html` | `og-card.png` (1200x630) | `/og.png` | Link previews (iMessage, Slack, Twitter cards) via the `og:image` tag on the start, connect, and privacy pages |
 | `icon.html` | `icon-256.png` (256x256, see-through round the plate) | `/favicon.png`, `/favicon.ico` | Browser tab, the OAuth `logo_uri`, and the MCP server icon |
 | `icon.html?home` | `icon-home-180.png` (180x180, solid) | `/apple-touch-icon.png` | iOS home screen |
+| `copper.mjs` | WebP, straight into `src/art.ts` | `/art/<name>.webp` | The copper pipework on the pages |
 
-## Re-rendering after an edit
+## The pipework
+
+`copper.mjs` draws it: pipes, bends, bolts, dials and the wall behind them worked out dot by dot in ink, so there is no stock texture and nothing to trace. `node assets/copper.mjs hevy` prints one piece to `assets/copper/hevy.png` to look at (not committed); `node assets/copper.mjs` draws every piece and rewrites `src/art.ts` (needs `cwebp`, about 20 seconds). `src/layout.ts` places the pieces by their size in px, so a change of size there is a change here too. Browsers keep a picture for a day, and every address carries `ART_VERSION`, which changes whenever a picture does, so a redrawn one shows at once.
+
+`wall` is the odd one out: the two pinks behind everything, 200 dots wide and blown up. Lift's wall has fine ruled lines as well. They were left out here because these pages are mostly words, and the lines ran under them.
+
+## Re-rendering the card and icons
 
 Any headless browser works. With the Playwright CLI (the Playwright MCP's browser cannot open `file://` URLs, so serve the folder first):
 
@@ -39,4 +46,4 @@ Keep the card under about 100 KB; the whole Worker bundle ships on every request
 
 ## What the connector card in Claude shows
 
-Claude's connector list reads the icon from the OAuth discovery metadata (`logo_uri`, injected in `src/index.ts`). Where it instead shows the parent domain's favicon, that is the host's choice, not something this server can override; see the self-hosted-mcps `LESSONS.md` entry from 2026-09-01.
+Claude shows the parent domain's site icon, not anything this server declares (`AGENTS.md`, Icon). `logo_uri` (injected in `src/index.ts`) stays for hosts that read it.

@@ -4,7 +4,7 @@
  * declared here to keep the build honest on a fresh clone.
  */
 interface Env {
-  /** Required. The server refuses every new connection when unset. */
+  /** Optional. Set, a new person needs the invite link to connect; unset, anyone may connect their own Hevy account. */
   MCP_INVITE_CODE?: string;
   /** Optional. Unlocks /admin; /admin is a 404 when unset. */
   OWNER_TOKEN?: string;
