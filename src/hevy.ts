@@ -23,6 +23,11 @@ export class HevyError extends Error {
     this.status = status;
     this.body = body;
   }
+
+  /** Hevy said no, so nothing was saved. Any other failure leaves that open. */
+  get refused(): boolean {
+    return this.status >= 400 && this.status < 500;
+  }
 }
 
 export interface HevyUser {
@@ -96,17 +101,26 @@ export interface TemplateSearchResult {
 }
 
 /**
+ * A success that can't be read. The status stays 200, so the log tells it from Hevy being down, and
+ * the log gets the answer's length and first 12 characters: enough to know a bare id, a page or cut-off
+ * JSON by (the bare exercise id was found that way), too few to hold anything from a workout.
+ */
+function unreadable(text: string, why: string): HevyError {
+  return new HevyError(200, `${why}: ${text.length} characters, starting ${JSON.stringify(text.trim().slice(0, 12))}`);
+}
+
+/**
  * What a 2xx answer says: its JSON, or null for an empty one (all Hevy sends for a saved body
  * measurement). Anything else, such as an error page sent as a success, throws: a read is never taken
  * (or cached) as a short list, and a save is told as "not confirmed" (`fail()` in mcp.ts), never as
- * saved and never as "try again". The status stays 200, so the log tells it from Hevy being down.
+ * saved and never as "try again".
  */
 function parseBody(text: string): unknown {
   if (!text.trim()) return null;
   try {
     return JSON.parse(text);
   } catch {
-    throw new HevyError(200, "the answer was not JSON");
+    throw unreadable(text, "not JSON");
   }
 }
 
@@ -127,7 +141,7 @@ function parseCreatedId(text: string): { id: string | number } {
   if (/^(?=.*\d)[\w-]+$/.test(bare)) return { id: bare };
   const id = (parseSaved(text) as { id?: unknown } | null)?.id;
   if ((typeof id === "string" && id) || typeof id === "number") return { id };
-  throw new HevyError(200, "the answer had no exercise id");
+  throw unreadable(text, "no exercise id");
 }
 
 export class HevyClient {
@@ -177,9 +191,9 @@ export class HevyClient {
         continue;
       }
 
-      const text = await res.text();
-      // The tools show Hevy's own reason, so the key never gets to be part of one.
-      if (!res.ok) throw new HevyError(res.status, text.replaceAll(this.apiKey, "[key]"));
+      // The tools show Hevy's own words and the log a few of them, so the key never gets to be part of any.
+      const text = (await res.text()).replaceAll(this.apiKey, "[key]");
+      if (!res.ok) throw new HevyError(res.status, text);
       return (opts.parse ?? (method === "GET" ? parseBody : parseSaved))(text);
     }
     throw new HevyError(429, "Rate limited after retries");
@@ -307,18 +321,18 @@ export class HevyClient {
     });
   }
   /**
-   * The cached library goes whether or not Hevy confirmed the save: an exercise that did land has to
-   * turn up in the next search, or it looks missing and gets made again.
+   * The cached library goes unless Hevy refused the exercise: one that did land, confirmed or not, has
+   * to turn up in the next search, or it looks missing and gets made again.
    */
   async createExerciseTemplate(exercise: unknown): Promise<{ id: string | number; note?: string }> {
     let created: { id: string | number };
-    let forgotten = false;
     try {
       created = await this.request("POST", "/exercise_templates", { body: { exercise }, parse: parseCreatedId });
-    } finally {
-      forgotten = await this.forgetTemplates();
+    } catch (e) {
+      if (!(e instanceof HevyError && e.refused)) await this.forgetTemplates();
+      throw e;
     }
-    if (forgotten) return created;
+    if (await this.forgetTemplates()) return created;
     return { ...created, note: "Hevy saved this exercise. Search may not list it for a few hours, so use this id and do not create it again." };
   }
 

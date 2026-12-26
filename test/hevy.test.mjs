@@ -265,6 +265,24 @@ test("a created exercise with no id in the answer isn't confirmed, and the next 
   }
 });
 
+test("an exercise Hevy refuses leaves the cached library alone: nothing was saved", async () => {
+  const { store, cache } = fakeCache();
+  store.set(cache.key, JSON.stringify({ v: 2, templates: [], complete: true }));
+  const { text, isError } = await callTool("create_exercise_template", exercise, says(JSON.stringify({ error: "bad muscle_group" }), 400), cache.kv);
+  assert.deepEqual([isError, /bad muscle_group/.test(text)], [true, true]);
+  assert.equal(store.has(cache.key), true);
+});
+
+test("the log says which save came back unreadable and how it began, and no more of it", async (t) => {
+  const lines = t.mock.method(console, "log", () => {}).mock;
+  await callTool("create_workout", workout, says('{"workout":[{"title":"Knee rehab, week 3"'));
+  await callTool("create_workout", workout, says("key and then some"));
+  const [cut, leaky] = lines.calls.map((c) => JSON.parse(c.arguments[0]));
+  assert.deepEqual([cut.event, cut.tool, cut.status, cut.write], ["hevy.upstream_failure", "create_workout", 200, true]);
+  assert.equal(cut.answer, 'not JSON: 41 characters, starting "{\\"workout\\":["');
+  assert.match(leaky.answer, /starting "\[key\] and th"$/); // the made-up Hevy key here is "key"
+});
+
 test("a cache that can't be cleared never costs the new exercise its id", async () => {
   const { cache } = fakeCache();
   let tries = 0;
