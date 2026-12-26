@@ -10,9 +10,9 @@ Use a computer for setup. You need Hevy Pro.
 
 1. Open the link you were sent. It shows the connection address with a Copy button.
 2. On Hevy's website, go to Settings → Developer. Copy the API key next to Revoke. The key stays there until you revoke it.
-3. In Claude on the web or desktop, go to **Customize → Connectors → + → Add custom connector**. Paste the address from the page. Claude fills in the sign-in settings; keep **Always required** and **Anthropic's hosted client metadata**, then continue.
+3. On the page, select **Add to Claude**. Claude opens with the name and address filled in; check them, keep the sign-in settings it suggests, and continue. To add it by hand instead, go to **Customize → Connectors → + → Add custom connector**, paste the address, and name it Hevy.
 4. Claude opens the connection page. Paste your Hevy key, choose **Read only** or **Read + write**, and select **Connect**.
-5. Claude shows a brief success page, then returns you to the app.
+5. You go straight back to Claude, which finishes the connection and shows it as connected.
 
 On Team or Enterprise, an Owner must first add the connector under **Organization settings → Connectors**. You can then select **Connect**.
 
@@ -31,13 +31,12 @@ git clone https://github.com/khglynn/hevy-mcp && cd hevy-mcp
 npm install
 npx wrangler kv namespace create OAUTH_KV     # paste the id into wrangler.jsonc
 # edit wrangler.jsonc: your KV id; change or delete the custom-domain "routes"
-# line; delete the "migrations" block (it is this deployment's history, not
-# yours); give the three rate-limit "namespace_id"s fresh integers — a reused id
+# line; give the three rate-limit "namespace_id"s fresh integers — a reused id
 # shares its counter with another Worker in your account
 OWNER=$(openssl rand -hex 16); echo "owner token: $OWNER"
 printf '%s' "$OWNER" | npx wrangler secret put OWNER_TOKEN        # optional, unlocks /admin
 printf '%s' "Your Name" | npx wrangler secret put OPERATOR_NAME   # named on the connect + privacy pages
-printf '%s' "https://buymeacoffee.com/you" | npx wrangler secret put TIP_URL   # optional tip link on three pages
+printf '%s' "https://buymeacoffee.com/you" | npx wrangler secret put TIP_URL   # optional tip link on two pages
 npx wrangler deploy
 ```
 
@@ -65,6 +64,8 @@ INVITE=<value from .dev.vars> OWNER_TOKEN=<value> HEVY_API_KEY=<your key> npm ru
 ```
 
 The smoke test (it prints how many checks it ran) covers, against the dev server, a full OAuth code exchange, a token refresh, MCP `initialize`, `tools/list` for read-only and write grants, one real Hevy call, and revocation. Without `HEVY_API_KEY` it stops after the unauthenticated checks (the count it prints), which is what CI runs on every push.
+
+`npm run test:two-people` runs after it, or by itself: two made-up people on one server, neither able to reach the other. No key needed.
 
 ## How it works
 

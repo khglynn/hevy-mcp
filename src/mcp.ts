@@ -17,7 +17,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FAVICON_DATA_URI, FAVICON_SIZE } from "./favicon";
 import { HevyClient, HevyError, validateHevyKey } from "./hevy";
-import { type AppEnv, forgetPerson, log, memberKeyFor, operatorName, revokeAllGrants } from "./util";
+import { type AppEnv, forgetPerson, log, memberKeyFor, operatorName, revokeAllGrants, revokeConnection } from "./util";
 
 export const PROPS_VERSION = 3;
 
@@ -84,6 +84,11 @@ function errorResult(text: string) {
   return { content: [{ type: "text" as const, text }], isError: true };
 }
 
+/** A refusal a handler built itself (`disconnect`'s are). ok() would wrap it into an answer that reads as success. */
+function isToolResult(v: unknown): v is ReturnType<typeof errorResult> {
+  return !!v && typeof v === "object" && Array.isArray((v as { content?: unknown }).content);
+}
+
 /**
  * Turn a failure into something a person can act on. The 401 branch is the
  * one that matters: Hevy rejected the key, so the grant is revoked here and
@@ -91,8 +96,14 @@ function errorResult(text: string) {
  * re-run OAuth. Without that, a revoked key means a connector that looks
  * healthy and errors forever.
  */
-async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
+async function fail(e: unknown, ctx: ToolContext, tool: string, isWrite: boolean) {
   const operator = operatorName(ctx.env);
+  const unanswered = () =>
+    errorResult(
+      isWrite
+        ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
+        : "Hevy didn't answer this time. Try again in a minute.",
+    );
   if (e instanceof HevyError) {
     if (e.status === 401) {
       // Confirm before tearing anything down: revoke only if the key itself is
@@ -111,7 +122,7 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
       let revoked = 0;
       try {
         // Only the grants carrying THIS key: a client that already reconnected with a new key keeps working.
-        revoked = await revokeAllGrants(ctx.env, ctx.props.hevyUserId, ctx.props.keyFingerprint);
+        revoked = (await revokeAllGrants(ctx.env, ctx.props.hevyUserId, ctx.grant, ctx.props.keyFingerprint)).length;
         await ctx.env.OAUTH_KV.delete(await memberKeyFor(ctx.props.hevyApiKey));
       } catch (revokeErr) {
         log("hevy.revoke_failed", { userId: ctx.props.hevyUserId, error: String(revokeErr) });
@@ -131,13 +142,10 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
       log("hevy.rate_limited", { userId: ctx.props.hevyUserId });
       return errorResult("Hevy is receiving too many requests. Your key is fine. Wait a minute, then try again.");
     }
-    if (e.status >= 500 || e.status === 0) {
-      log("hevy.upstream_failure", { userId: ctx.props.hevyUserId, status: e.status, write: isWrite });
-      return errorResult(
-        isWrite
-          ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
-          : "Hevy didn't answer this time. Try again in a minute.",
-      );
+    // A 5xx, a redirect or a 200 that couldn't be read (hevy.ts, unreadable) says nothing either way.
+    if (!e.refused) {
+      log("hevy.upstream_failure", { userId: ctx.props.hevyUserId, tool, status: e.status, write: isWrite, answer: e.status === 200 ? e.body : undefined });
+      return unanswered();
     }
     // A 4xx with a reason: show only Hevy's own message, never the raw body.
     let reason = "";
@@ -151,14 +159,12 @@ async function fail(e: unknown, ctx: ToolContext, isWrite: boolean) {
   }
   const msg = e instanceof Error ? e.message : String(e);
   if (/abort|timeout|network|fetch failed/i.test(msg)) {
-    log("hevy.network_failure", { userId: ctx.props.hevyUserId, write: isWrite });
-    return errorResult(
-      isWrite
-        ? "Hevy did not confirm whether it saved your change. Check the Hevy app before trying again so you do not make the change twice."
-        : "Hevy didn't answer this time. Try again in a minute.",
-    );
+    log("hevy.network_failure", { userId: ctx.props.hevyUserId, tool, write: isWrite });
+    return unanswered();
   }
-  log("tool.unexpected_error", { userId: ctx.props.hevyUserId, error: msg });
+  log("tool.unexpected_error", { userId: ctx.props.hevyUserId, tool, error: msg });
+  // Whatever broke, the save may already be in Hevy, so "try once more" is for reads alone.
+  if (isWrite) return unanswered();
   return errorResult(`Something went wrong while using Hevy. Try once more. If it happens again, tell ${operator}.`);
 }
 
@@ -190,9 +196,12 @@ function reg<S extends z.ZodRawShape>(
         key: `tplcache:${ctx.props.hevyUserId}`,
         ttlSeconds: TEMPLATE_CACHE_TTL,
       });
-      return ok(await handler(args, hevy));
+      const result = await handler(args, hevy);
+      if (isToolResult(result)) return result;
+      // Hevy can answer a save with nothing at all, and a bare "null" doesn't read as saved.
+      return ok(result === null && !readOnly ? "Saved in Hevy." : result);
     } catch (e) {
-      return await fail(e, ctx, !readOnly);
+      return await fail(e, ctx, name, !readOnly);
     }
   };
   // Cast only at this boundary: the generic wrapper above erases the exact
@@ -332,10 +341,10 @@ export function buildServer(ctx: ToolContext): McpServer {
   async function disconnectImpl({ everywhere, connection_id, userId }: { everywhere?: boolean; connection_id?: string; userId: string }) {
     {
       if (everywhere) {
-        const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId);
-        log("user.disconnected", { userId, revoked, keysForgotten, scope: "everywhere" });
+        const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId, ctx.grant);
+        log("user.disconnected", { userId, revoked: revoked.length, keysForgotten, scope: "everywhere" });
         const inviteNote = ctx.env.MCP_INVITE_CODE ? " You will need an invite link to reconnect." : "";
-        return `Disconnected everywhere. Removed ${revoked} app connection(s). This server deleted every stored key for this Hevy account and forgot it.${inviteNote} To stop the key everywhere, also revoke it on Hevy's Developer page: https://hevy.com/settings?developer. Reconnect anytime: ${ctx.origin}/start`;
+        return `Disconnected everywhere. Removed ${revoked.length} app connection(s). This server deleted every stored key for this Hevy account and forgot it.${inviteNote} To stop the key everywhere, also revoke it on Hevy's Developer page: https://hevy.com/settings?developer. Reconnect anytime: ${ctx.origin}/start`;
       }
       if (connection_id && connection_id !== ctx.grant?.id) {
         // Grant records are keyed by this person's user id, so an id copied
@@ -343,7 +352,7 @@ export function buildServer(ctx: ToolContext): McpServer {
         if ((await ctx.env.OAUTH_KV.get(`grant:${userId}:${connection_id}`)) === null) {
           return errorResult("No connection with that id on this Hevy account. Run list_connections and use one of its connection ids.");
         }
-        await ctx.env.OAUTH_PROVIDER.revokeGrant(connection_id, userId);
+        await revokeConnection(ctx.env, userId, connection_id);
         log("user.disconnected", { userId, scope: "other", client: ctx.props.client });
         return `Disconnected connection …${connection_id.slice(-6)}. This app's own connection is untouched.`;
       }
@@ -351,14 +360,10 @@ export function buildServer(ctx: ToolContext): McpServer {
         // Fail closed: a destructive action must not widen on its own.
         return errorResult("This connection could not be matched to one app, so nothing was changed. Ask again with everywhere=true to remove every app on this Hevy account.");
       }
-      // The grant first: its refresh token lives inside it, and the provider
-      // lists and deletes its access tokens (best effort). Then this call's
-      // own token record by key, which is what makes THIS bearer stop working
-      // at the origin at once. A failure between the two leaves the
-      // security-relevant half done, since /mcp refuses tokens whose grant is
-      // gone. The edge cache can still honour the old token for up to a minute.
-      await ctx.env.OAUTH_PROVIDER.revokeGrant(ctx.grant.id, userId);
-      await ctx.env.OAUTH_KV.delete(ctx.grant.tokenKey);
+      // Its own token record goes by key, which is what makes THIS bearer stop
+      // working at the origin at once. The edge cache can still honour the old
+      // token for up to a minute.
+      await revokeConnection(ctx.env, userId, ctx.grant.id, ctx.grant.tokenKey);
       log("user.disconnected", { userId, scope: "app", client: ctx.props.client });
       return `Disconnected this app. Other apps connected to the same Hevy account keep working; ask to "disconnect from Hevy everywhere" to remove them all. Reconnect anytime: ${ctx.origin}/start`;
     }

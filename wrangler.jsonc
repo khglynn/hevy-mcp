@@ -14,13 +14,11 @@
  *                     the public repo; unset, the pages say "the person who
  *                     runs this server".
  *   TIP_URL         — optional. An https link (Buy Me a Coffee, Ko-fi) shown
- *                     lightly on the start, connected, and privacy pages.
+ *                     lightly on the start and privacy pages.
  *
  * Deploying to your own account: replace the KV namespace id below with the
- * one `wrangler kv namespace create OAUTH_KV` prints, change or drop the
- * custom-domain route, and delete the `migrations` block entirely — it is
- * this deployment's history (a Durable Object that no longer exists) and a
- * fresh Worker does not need it.
+ * one `wrangler kv namespace create OAUTH_KV` prints, and change or drop the
+ * custom-domain route.
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -31,12 +29,10 @@
   // other is clientIdMetadataDocumentEnabled:true in src/index.ts); it also
   // hardens the provider's outbound fetch against SSRF.
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  // v1 created the per-session Durable Object; v2 retires it. The server is
-  // stateless per request now — the Hevy key lives only inside the OAuth grant.
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["HevyMCP"] },
-    { "tag": "v2", "deleted_classes": ["HevyMCP"] }
-  ],
+  // No `migrations` block, on purpose: the server is stateless per request, and
+  // the one Durable Object it had (HevyMCP) was made at tag "v1" and deleted at
+  // "v2", the tag hevy.kevinhg.com's Worker still carries. A Durable Object
+  // added later starts at "v3": wrangler skips a tag that is already applied.
   // wrangler dev uses the first route's hostname for request URLs; pin the
   // local origin so dev pages don't print the production address.
   "dev": { "host": "localhost:8787" },
@@ -63,6 +59,9 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    // Cloudflare's own request log records the URL, and an invite link carries
+    // its code in the query string. The default for this is false.
+    "redact_query_string": true
   }
 }
