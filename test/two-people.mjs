@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /** Two people on one hevy-mcp: `npm run test:two-people`. The attempts are in two-people-core.mjs; this is Hevy's side. */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { json, twoPeople, unescape } from "./two-people-core.mjs";
+import { form, json, twoPeople, unescape } from "./two-people-core.mjs";
 
 const people = {
   alice: { id: randomUUID(), name: "Alice Example", key: randomUUID(), folder: "Alice's leg days" },
@@ -107,6 +107,36 @@ const service = {
     check("… and so is one for an app that never registered", wrongApp.status >= 400 && !/[?&;]code=/.test(wrongApp.text), `${wrongApp.status}`);
     const badKey = await app.post("/approve", { oauthReqInfo: JSON.stringify(info), hevy_key: `${people.alice.key}x` });
     check("a mistyped key is not shown back on the page", badKey.status === 400 && !badKey.text.includes(people.alice.key), `${badKey.status}`);
+
+    console.log("\na Cloudflare MCP portal, from registering to the tools it is given");
+    const portal = "https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback";
+    const register = async (redirect_uris) => {
+      const body = JSON.stringify({ client_name: "portal", redirect_uris, token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+      const r = await app.fetch("/register", { method: "POST", headers: { "content-type": "application/json" }, body });
+      return { status: r.status, id: JSON.parse(r.text).client_id };
+    };
+    const mixed = await register([portal, "https://elsewhere.example/cb"]);
+    check("it can't bring an unknown address in with its own", mixed.status === 400, `${mixed.status}`);
+    const { status: registered, id } = await register([portal]);
+    check("it can register", registered === 201, `${registered}`);
+    const verifier = randomBytes(32).toString("base64url");
+    const code_challenge = createHash("sha256").update(verifier).digest("base64url");
+    const asked = await app.fetch(`/authorize?${form({ client_id: id, redirect_uri: portal, response_type: "code", code_challenge, code_challenge_method: "S256", state: "s" })}`);
+    const oauthReqInfo = unescape(asked.text.match(/name="oauthReqInfo" value="([^"]+)"/)?.[1] ?? "");
+    const done = await app.post("/approve", { oauthReqInfo, hevy_key: people.alice.key, can_write: "on" });
+    const back = unescape(done.text.match(/url=(https:[^"]+)"/)?.[1] ?? "");
+    check("the code goes to Cloudflare's address", back.startsWith(`${portal}?`), back.split("?")[0]);
+    const code = back ? new URL(back).searchParams.get("code") : "";
+    const { access_token } = JSON.parse((await app.post("/token", { grant_type: "authorization_code", code, redirect_uri: portal, client_id: id, code_verifier: verifier })).text);
+    check("it reads her account", (await call(access_token, "get_routine_folders")).text.includes(people.alice.folder));
+    const listed = await app.fetch("/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${access_token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const line = listed.text.split("\n").find((l) => l.startsWith("data:"));
+    const tools = JSON.parse(line ? line.slice(5) : listed.text).result.tools.map((t) => t.name);
+    check("it is given no tool that writes, though the form asked for writing", tools.includes("get_workouts") && !tools.some((t) => /^(create|update)_/.test(t)), tools.join(" "));
   },
 };
 

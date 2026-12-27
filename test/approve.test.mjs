@@ -13,11 +13,14 @@ registerHooks({
     next(specifier.startsWith("./") && context.parentURL?.startsWith(SRC) ? `${specifier}.ts` : specifier, context),
 });
 const { default: pages } = await import("../src/pages.ts");
+const { identifyClient } = await import("../src/clients.ts");
 
 const KEY = "11111111-2222-4333-8444-555555555555";
+const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
+const PORTAL = "https://oauth-callbacks.cloudflareaccess.com/cdn-cgi/access/outbound-oauth-callback";
 const CODE_URL = (redirectUri) => `${redirectUri}?code=the-code&state=the-state`;
 
-async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback", hevyStatus = 200, completeAuthorization, put, stored = [], limits = {} } = {}) {
+async function approve({ redirectUri = CLAUDE, hevyStatus = 200, completeAuthorization, put, stored = [], limits = {} } = {}) {
   const store = new Map(stored);
   const env = {
     ...limits,
@@ -36,9 +39,10 @@ async function approve({ redirectUri = "https://claude.ai/api/mcp/auth_callback"
 }
 
 for (const [client, redirectUri] of [
-  ["Claude", "https://claude.ai/api/mcp/auth_callback"],
+  ["Claude", CLAUDE],
   ["Claude Code", "http://localhost:51234/callback"],
   ["Cursor", "cursor://anysphere.cursor-mcp/oauth/callback"],
+  ["Cloudflare", PORTAL],
 ]) {
   test(`${client} gets its code the moment the connection exists`, async () => {
     const { status, html } = await approve({ redirectUri });
@@ -89,4 +93,47 @@ test("too many tries says how long the wait really is", async () => {
   const fast = await approve({ limits: { APPROVE_RL: { limit: async () => ({ success: false }) } } });
   assert.equal(fast.status, 429);
   assert.match(fast.html, /Wait a minute, then try again/);
+});
+
+// Cloudflare's MCP portals: anyone can run one, and every one of them comes back to the same address.
+async function connectPage(redirectUri) {
+  const env = { OAUTH_KV: { get: async () => null }, OAUTH_PROVIDER: { parseAuthRequest: async () => ({ redirectUri, scope: [], state: "s" }) } };
+  const res = await pages.request("https://hevy.example/authorize", {}, env);
+  return { status: res.status, html: await res.text() };
+}
+
+test("only Cloudflare's own callback counts as a portal", () => {
+  assert.equal(identifyClient(PORTAL), "Cloudflare");
+  for (const other of [
+    PORTAL.replace("https:", "http:"),
+    PORTAL.replace("oauth-callbacks.", "someone."), // any Cloudflare team has a name here
+    PORTAL.replace("cloudflareaccess.com", "cloudflareaccess.com.evil.example"),
+    PORTAL.replace("https://", "https://user@"),
+    `${PORTAL}/more`,
+    `${PORTAL}?next=https://evil.example`,
+    "https://oauth-callbacks.cloudflareaccess.com/",
+    "https://portal.example.com/servers-callback",
+  ])
+    assert.equal(identifyClient(other), null, other);
+});
+
+test("a portal's page says who could see the account, and offers no writing", async () => {
+  const { status, html } = await connectPage(PORTAL);
+  assert.equal(status, 200);
+  assert.match(html, /Did someone send you this link\?/);
+  assert.match(html, /anyone they let in, will be able to see your workouts/);
+  assert.doesNotMatch(html, /can_write/);
+  const own = await connectPage(CLAUDE);
+  assert.match(own.html, /name="can_write" value="on"/);
+  assert.doesNotMatch(own.html, /Did someone send you/);
+});
+
+test("a portal's connection is read only even when the form asks to write", async () => {
+  const made = async (redirectUri) => {
+    let grant;
+    await approve({ redirectUri, completeAuthorization: async (o) => { grant = o; return { redirectTo: CODE_URL(redirectUri) }; } });
+    return [grant.props.canWrite, grant.metadata.canWrite];
+  };
+  assert.deepEqual(await made(PORTAL), [false, false]);
+  assert.deepEqual(await made(CLAUDE), [true, true]);
 });

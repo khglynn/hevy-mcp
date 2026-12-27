@@ -11,7 +11,7 @@
 
 import OAuthProvider, { OAuthError } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
-import { identifyClient } from "./clients";
+import { KNOWN_CLIENTS, identifyClient } from "./clients";
 import pages from "./pages";
 import { buildServer, isHevyProps } from "./mcp";
 import { type AppEnv, clientIp, log, sha256Hex, whyRefused } from "./util";
@@ -125,7 +125,7 @@ const buildProvider = (env: AppEnv) => new OAuthProvider<AppEnv>({
     log("oauth.registration_refused", { redirect_uris: uris });
     return {
       code: "invalid_redirect_uri",
-      description: "This server only connects to Claude, ChatGPT, Claude Code and Cursor.",
+      description: `This server only connects to ${KNOWN_CLIENTS}.`,
       status: 400,
     };
   },

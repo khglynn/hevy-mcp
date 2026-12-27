@@ -19,7 +19,7 @@
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
-import { type ClientLabel, describeClient, identifyClient } from "./clients";
+import { type ClientLabel, KNOWN_CLIENTS, describeClient, identifyClient, isPortal } from "./clients";
 import { ART_NAMES, artBytes } from "./art";
 import { faviconPngBytes, touchPngBytes } from "./favicon";
 import { back, connectTitle, dial, layout, line, out, plate, to, withArrows } from "./layout";
@@ -233,7 +233,8 @@ function connectPage(o: ConnectPageOpts) {
   return layout(
     html`${connectTitle(o.client)}
       <div class="say">
-      <p class="lede">You're connecting <b>${who}</b> to your own Hevy account. No one else's account is involved.</p>
+      <p class="lede">You're connecting <b>${who}</b> to your own Hevy account.${isPortal(o.client) ? "" : " No one else's account is involved."}</p>
+      ${isPortal(o.client) ? html`<div class="banner err">Did someone send you this link? Close this page unless you trust them with your Hevy data. Whoever runs the portal, and anyone they let in, will be able to see your workouts, routines, and measurements.</div>` : ""}
       ${o.preview ? html`<div class="banner note preview">Preview only. The real version of this page opens from ${o.client} when you add the connector.</div>` : ""}
       </div>
       ${line}
@@ -252,15 +253,17 @@ function connectPage(o: ConnectPageOpts) {
               <input type="text" id="invite" name="invite" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"${mark("invite")} />
               <p class="fine" style="margin-top:10px">Paste the invite code, or open the invite link in this browser and return here. If you connected before with this same key, leave it blank.</p>`
           : ""}
-        <fieldset>
-          <legend>Choose access</legend>
-          <label class="opt"><input type="radio" name="can_write" value="on" ${o.canWrite === false ? "" : "checked"} /><span>Read + write<small>${o.client} can log workouts and build routines as well as read them. Hevy has no undo. Editing a saved workout replaces what was there.</small></span></label>
-          <label class="opt"><input type="radio" name="can_write" value="" ${o.canWrite === false ? "checked" : ""} /><span>Read only<small>${o.client} can view your workouts, routines, and measurements but can't change them.</small></span></label>
-        </fieldset>
+        ${isPortal(o.client)
+          ? html`<p class="fine">This connection is read only. A portal can view your workouts, routines, and measurements but can't change them.</p>`
+          : html`<fieldset>
+              <legend>Choose access</legend>
+              <label class="opt"><input type="radio" name="can_write" value="on" ${o.canWrite === false ? "" : "checked"} /><span>Read + write<small>${o.client} can log workouts and build routines as well as read them. Hevy has no undo. Editing a saved workout replaces what was there.</small></span></label>
+              <label class="opt"><input type="radio" name="can_write" value="" ${o.canWrite === false ? "checked" : ""} /><span>Read only<small>${o.client} can view your workouts, routines, and measurements but can't change them.</small></span></label>
+            </fieldset>`}
         <button type="submit" class="btn wide${o.preview ? " off" : ""}" id="submit" ${o.preview ? "disabled" : ""}>Connect</button>
       </form>
       <section class="strip">
-        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, tell ${who} "disconnect from Hevy" or revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
+        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, ${isPortal(o.client) ? "" : html`tell ${who} "disconnect from Hevy" or `}revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
       </section>
       <script nonce="${o.nonce}">
         (function () {
@@ -290,7 +293,7 @@ const refusalPage = (operator: string) =>
   layout(
     html`${dial("empty")}
       <h1>We didn't recognise<br />this app.</h1>
-      <p>This server connects only to Claude, ChatGPT, Claude Code, and Cursor, so it did not show the key form. If you are using one of those apps, tell ${operator}.</p>`,
+      <p>This server connects only to ${KNOWN_CLIENTS}, so it did not show the key form. If you are using one of those apps, tell ${operator}.</p>`,
     "App not recognised",
     "refused",
   );
@@ -427,7 +430,7 @@ app.post("/approve", async (c) => {
     return c.html(refusalPage(operatorName(c.env)), 403);
   }
 
-  const canWrite = body.can_write === "on";
+  const canWrite = body.can_write === "on" && !isPortal(client);
   const key = String(body.hevy_key ?? "").trim();
   // Invite gate, only when this deployment configured one. The cookie is a hint
   // that can only help: a stale one (rotated invite) is treated as absent, never

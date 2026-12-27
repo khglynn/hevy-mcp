@@ -6,8 +6,8 @@
  *    key comes from the decrypted OAuth props of the token on that request and
  *    is never stored anywhere else — there is no session object another user
  *    could reach and nothing at rest to clean up.
- *  - Write tools are registered only when the person ticked "let Claude add
- *    and edit" at connect time (`props.canWrite`).
+ *  - Write tools are registered only when the person chose "Read + write" at
+ *    connect time (`props.canWrite`).
  *  - Every handler is wrapped: Hevy errors come back as readable tool errors,
  *    and a Hevy 401 (dead key) revokes the person's grants so their client is
  *    forced back through OAuth instead of erroring forever.
@@ -15,6 +15,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { isPortal } from "./clients";
 import { FAVICON_DATA_URI, FAVICON_SIZE } from "./favicon";
 import { HevyClient, HevyError, validateHevyKey } from "./hevy";
 import { type AppEnv, forgetPerson, log, memberKeyFor, operatorName, revokeAllGrants, revokeConnection } from "./util";
@@ -312,7 +313,9 @@ export function buildServer(ctx: ToolContext): McpServer {
       can_write: ctx.props.canWrite,
       note: ctx.props.canWrite
         ? `${ctx.props.client} can log workouts and create routines, folders, custom exercises, and body measurements. Hevy has no undo. Editing a workout replaces the saved version.`
-        : `Read only. To let ${ctx.props.client} add or edit, remove the Hevy connection, add it again, and choose "Read + write": ${ctx.origin}/start`,
+        : isPortal(ctx.props.client)
+          ? "Read only, as every connection through a Cloudflare MCP portal is."
+          : `Read only. To let ${ctx.props.client} add or edit, remove the Hevy connection, add it again, and choose "Read + write": ${ctx.origin}/start`,
     }),
   );
 
