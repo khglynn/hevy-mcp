@@ -137,6 +137,11 @@ const service = {
     const line = listed.text.split("\n").find((l) => l.startsWith("data:"));
     const tools = JSON.parse(line ? line.slice(5) : listed.text).result.tools.map((t) => t.name);
     check("it is given no tool that writes, though the form asked for writing", tools.includes("get_workouts") && !tools.some((t) => /^(create|update)_/.test(t)), tools.join(" "));
+    const everywhere = await call(access_token, "disconnect", { everywhere: true });
+    const another = await call(access_token, "disconnect", { connection_id: alice.grant });
+    check("it can't sign her other apps out", everywhere.isError && another.isError && !(await call(alice.access, "get_routine_folders")).isError, `${everywhere.text} ${another.text}`);
+    const itself = await call(access_token, "disconnect");
+    check("it can end itself", !itself.isError && (await call(access_token, "get_routine_folders")).status === 401, itself.text);
   },
 };
 

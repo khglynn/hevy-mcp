@@ -276,7 +276,7 @@ function connectPage(o: ConnectPageOpts) {
       </script>`,
     `Connect Hevy to ${o.client}`,
     "connect",
-    { origin: o.origin, description: "Paste your Hevy API key, choose read-only or read + write, and you're connected." },
+    { origin: o.origin, description: isPortal(o.client) ? "Lets a Cloudflare MCP portal, and the people its owner lets in, read your Hevy account." : "Paste your Hevy API key, choose read-only or read + write, and you're connected." },
   );
 }
 

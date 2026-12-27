@@ -122,7 +122,7 @@ test("a portal's page says who could see the account, and offers no writing", as
   assert.equal(status, 200);
   assert.match(html, /Did someone send you this link\?/);
   assert.match(html, /anyone they let in, will be able to see your workouts/);
-  assert.doesNotMatch(html, /can_write/);
+  assert.doesNotMatch(html, /can_write|read \+ write/i, "nor does the preview a pasted link shows");
   const own = await connectPage(CLAUDE);
   assert.match(own.html, /name="can_write" value="on"/);
   assert.doesNotMatch(own.html, /Did someone send you/);

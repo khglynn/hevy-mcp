@@ -343,6 +343,10 @@ export function buildServer(ctx: ToolContext): McpServer {
 
   async function disconnectImpl({ everywhere, connection_id, userId }: { everywhere?: boolean; connection_id?: string; userId: string }) {
     {
+      // A portal's owner can let other people use its connection, so it may end itself and nothing else of the person's.
+      if (isPortal(ctx.props.client) && (everywhere || (connection_id && connection_id !== ctx.grant?.id))) {
+        return errorResult("A connection through a Cloudflare MCP portal can only disconnect itself, so nothing was changed. To remove another app, ask in that app, or revoke the key on Hevy's Developer page: https://hevy.com/settings?developer");
+      }
       if (everywhere) {
         const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId, ctx.grant);
         log("user.disconnected", { userId, revoked: revoked.length, keysForgotten, scope: "everywhere" });
