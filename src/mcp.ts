@@ -6,8 +6,8 @@
  *    key comes from the decrypted OAuth props of the token on that request and
  *    is never stored anywhere else — there is no session object another user
  *    could reach and nothing at rest to clean up.
- *  - Write tools are registered only when the person ticked "let Claude add
- *    and edit" at connect time (`props.canWrite`).
+ *  - Write tools are registered only when the person chose "Read + write" at
+ *    connect time (`props.canWrite`).
  *  - Every handler is wrapped: Hevy errors come back as readable tool errors,
  *    and a Hevy 401 (dead key) revokes the person's grants so their client is
  *    forced back through OAuth instead of erroring forever.
@@ -15,6 +15,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { isPortal } from "./clients";
 import { FAVICON_DATA_URI, FAVICON_SIZE } from "./favicon";
 import { HevyClient, HevyError, validateHevyKey } from "./hevy";
 import { type AppEnv, forgetPerson, log, memberKeyFor, operatorName, revokeAllGrants, revokeConnection } from "./util";
@@ -300,6 +301,11 @@ export function buildServer(ctx: ToolContext): McpServer {
   });
 
   // ===== account =====
+  // A portal's owner can let other people use its connection, so it may end itself and nothing else of the person's.
+  // What it is told instead matches /privacy, and test/two-people.mjs follows it.
+  const portal = isPortal(ctx.props.client);
+  const leaveFully = `To remove every app and the name this server keeps, say "disconnect from Hevy everywhere" in another app connected to this Hevy account (connect one at ${ctx.origin}/start if there is none), or ask ${operatorName(ctx.env)} to remove you.`;
+
   reg(
     server,
     ctx,
@@ -312,7 +318,9 @@ export function buildServer(ctx: ToolContext): McpServer {
       can_write: ctx.props.canWrite,
       note: ctx.props.canWrite
         ? `${ctx.props.client} can log workouts and create routines, folders, custom exercises, and body measurements. Hevy has no undo. Editing a workout replaces the saved version.`
-        : `Read only. To let ${ctx.props.client} add or edit, remove the Hevy connection, add it again, and choose "Read + write": ${ctx.origin}/start`,
+        : portal
+          ? "Read only, as every connection through a Cloudflare MCP portal is."
+          : `Read only. To let ${ctx.props.client} add or edit, remove the Hevy connection, add it again, and choose "Read + write": ${ctx.origin}/start`,
     }),
   );
 
@@ -320,10 +328,13 @@ export function buildServer(ctx: ToolContext): McpServer {
     server,
     ctx,
     "disconnect",
-    "Disconnect this app from Hevy. Revokes this connection only; other apps connected to the same Hevy account keep working. Pass connection_id (from list_connections) to disconnect a different connection, or everywhere=true to disconnect every app connected to this Hevy account and delete every stored key for it. Ask the person before doing this.",
+    portal
+      ? `Disconnect this Cloudflare MCP portal from Hevy. It can end only its own connection. ${leaveFully} Ask the person before doing this.`
+      : "Disconnect this app from Hevy. Revokes this connection only; other apps connected to the same Hevy account keep working. Pass connection_id (from list_connections) to disconnect a different connection, or everywhere=true to disconnect every app connected to this Hevy account and delete every stored key for it. Ask the person before doing this.",
     {
-      everywhere: z.boolean().optional().describe("true: disconnect every app connected to this Hevy account and delete every stored key for it. Default: only this app."),
-      connection_id: z.string().optional().describe("A connection id from list_connections, to disconnect that connection instead of this one."),
+      // A portal keeps both: left out of the schema they'd be dropped unread, and "everywhere" would end the portal alone and sound done.
+      everywhere: z.boolean().optional().describe(portal ? "Leave out. Refused for a portal." : "true: disconnect every app connected to this Hevy account and delete every stored key for it. Default: only this app."),
+      connection_id: z.string().optional().describe(portal ? "Leave out. A portal can end only its own connection." : "A connection id from list_connections, to disconnect that connection instead of this one."),
     },
     async ({ everywhere, connection_id }) => {
       const userId = ctx.props.hevyUserId;
@@ -340,6 +351,12 @@ export function buildServer(ctx: ToolContext): McpServer {
 
   async function disconnectImpl({ everywhere, connection_id, userId }: { everywhere?: boolean; connection_id?: string; userId: string }) {
     {
+      if (portal && (everywhere || (connection_id && connection_id !== ctx.grant?.id))) {
+        return errorResult(
+          `A Cloudflare MCP portal can end only its own connection, so nothing was changed. To end one other app's, ask in that app. ${leaveFully} ` +
+            "Revoking the key on Hevy's Developer page stops every app at once, but the name stays here for up to a year: https://hevy.com/settings?developer",
+        );
+      }
       if (everywhere) {
         const { revoked, keysForgotten } = await forgetPerson(ctx.env, userId, ctx.grant);
         log("user.disconnected", { userId, revoked: revoked.length, keysForgotten, scope: "everywhere" });
@@ -358,13 +375,14 @@ export function buildServer(ctx: ToolContext): McpServer {
       }
       if (!ctx.grant) {
         // Fail closed: a destructive action must not widen on its own.
-        return errorResult("This connection could not be matched to one app, so nothing was changed. Ask again with everywhere=true to remove every app on this Hevy account.");
+        return errorResult(`This connection could not be matched to one app, so nothing was changed. ${portal ? leaveFully : "Ask again with everywhere=true to remove every app on this Hevy account."}`);
       }
       // Its own token record goes by key, which is what makes THIS bearer stop
       // working at the origin at once. The edge cache can still honour the old
       // token for up to a minute.
       await revokeConnection(ctx.env, userId, ctx.grant.id, ctx.grant.tokenKey);
       log("user.disconnected", { userId, scope: "app", client: ctx.props.client });
+      if (portal) return `Disconnected this portal and deleted its copy of the key. The name stays here for up to a year. ${leaveFully}`;
       return `Disconnected this app. Other apps connected to the same Hevy account keep working; ask to "disconnect from Hevy everywhere" to remove them all. Reconnect anytime: ${ctx.origin}/start`;
     }
   }
@@ -373,7 +391,7 @@ export function buildServer(ctx: ToolContext): McpServer {
     server,
     ctx,
     "list_connections",
-    "List every app connected to this Hevy account on this server: the app, read or read + write, when it connected, and its connection id (for disconnect). Reconnecting an app adds a connection and leaves the older one until it expires (a year) or is disconnected. A connection made in the last minute may not show yet.",
+    "List every app connected to this Hevy account on this server: the app, read or read + write, when it connected, and its connection id. Reconnecting an app adds a connection and leaves the older one until it expires (a year) or is disconnected. A connection made in the last minute may not show yet.",
     {},
     async () => {
       const connections: { connection_id: string; app: string; access: string; connected_at: string | null; this_app: boolean }[] = [];
@@ -394,7 +412,10 @@ export function buildServer(ctx: ToolContext): McpServer {
         cursor = page.cursor;
       } while (cursor);
       connections.sort((a, b) => (b.connected_at ?? "").localeCompare(a.connected_at ?? ""));
-      return { connections, note: "To remove one: disconnect with its connection_id. To remove all and forget the stored key: disconnect with everywhere=true." };
+      const note = portal
+        ? `This portal can end only its own connection. ${leaveFully}`
+        : "To remove one: disconnect with its connection_id. To remove all and forget the stored key: disconnect with everywhere=true.";
+      return { connections, note };
     },
   );
 

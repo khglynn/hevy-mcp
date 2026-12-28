@@ -1,6 +1,6 @@
 # hevy-mcp
 
-A remote MCP server for the [Hevy](https://hevy.com) workout app that anyone can connect to with **their own Hevy API key**. Runs on Cloudflare Workers, speaks real OAuth 2.1 (so Claude, ChatGPT, Claude Code and Cursor all accept it), and holds each person's key encrypted inside their own OAuth grant, plus their Hevy display name so the operator can see who is connected.
+A remote MCP server for the [Hevy](https://hevy.com) workout app that anyone can connect to with **their own Hevy API key**. Runs on Cloudflare Workers, speaks real OAuth 2.1 (so Claude, ChatGPT, Claude Code and Cursor all accept it, and it should work with Cloudflare's MCP portals, though none has connected yet), and holds each person's key encrypted inside their own OAuth grant, plus their Hevy display name so the operator can see who is connected.
 
 Two ways to use it: connect to an instance someone runs for you, or deploy your own in about ten minutes.
 
@@ -20,7 +20,7 @@ Choose **Read only** if you only want Claude to view workouts, routines, and mea
 
 You must set this up on a computer. After that, you can use the connection on your phone. Using ChatGPT, Claude Code, or Cursor? Add the same address in that app.
 
-To leave, tell your assistant **"disconnect from Hevy"**. That removes the connection for the app you said it in; other apps you connected keep working. Say **"disconnect from Hevy everywhere"** to remove every app and delete the stored key. You can also revoke the key on Hevy's Developer page. Revoking it makes every stored copy stop working immediately; this server clears its copy the next time an app tries to use it. See [PRIVACY.md](./PRIVACY.md) for what is stored and for how long.
+To leave, tell your assistant **"disconnect from Hevy"**. That removes the connection for the app you said it in; other apps you connected keep working. Say **"disconnect from Hevy everywhere"** to remove every app, the stored key and your name. A Cloudflare MCP portal can remove only its own connection, so say it in another app you connected (connect one first if the portal is all you have), or ask whoever runs the server to remove you. You can also revoke the key on Hevy's Developer page. Revoking it makes every stored copy stop working immediately; this server clears its copy the next time an app tries to use it, and your name stays for up to a year. See [PRIVACY.md](./PRIVACY.md) for what is stored and for how long.
 
 ## Deploy your own
 
@@ -77,18 +77,18 @@ Claude ──token──▶ /mcp ──▶ fresh McpServer per request ──▶
 
 - **Per request, no sessions.** `createMcpHandler` (Cloudflare Agents SDK) builds a new server on every call from the token's decrypted props. Nothing is written to Durable Object storage; there is no session another user could reach.
 - **The key is the credential.** `@cloudflare/workers-oauth-provider` encrypts grant props with the access token as key material. A stored grant is unreadable without a live token.
-- **Only known clients get the key form.** Redirect URIs are allowlisted (claude.ai, claude.com, chatgpt.com, loopback for Claude Code, Cursor) at `/authorize` and at `/register`. Anything else sees a refusal, not a key field.
+- **Only known clients get the key form.** Redirect URIs are allowlisted (claude.ai, claude.com, chatgpt.com, loopback for Claude Code, Cursor, Cloudflare's portal callback) at `/authorize` and at `/register`. Anything else sees a refusal, not a key field.
 - **Throttled, and optionally gated.** Failed connection attempts are counted per IP and rate-limited; with `MCP_INVITE_CODE` set, a key reaches Hevy for validation only when the caller holds the invite or presents a key this server has seen before.
 - **A dead key heals itself.** If Hevy answers 401 to a tool call, the server revokes the grants using that key and explains; the client's next request gets HTTP 401 and re-runs OAuth.
 - **Tokens:** 7-day access, refreshed silently; the connection itself lasts a year from the day of connecting (the refresh clock does not slide), then the person pastes their key again. S256 PKCE only.
-- **Writes are opt-in.** The write tools exist only on grants where the box was ticked.
+- **Writes are per connection.** The write tools exist only on grants where the person chose **Read + write**, and never on one made for a Cloudflare MCP portal: anyone can run a portal, and its owner can let others use the one connection, so the connect page says that and offers reading only.
 
 ## Tools
 
 | | Tool | Notes |
 |---|---|---|
 | account | `whoami`, `list_connections` | Which Hevy account, which client, read or write; every connection on the account with its id |
-| account | `disconnect` | Revokes this app's connection; `connection_id` picks another one from the list; `everywhere: true` revokes every app connected to this Hevy account and forgets every key it stored |
+| account | `disconnect` | Revokes this app's connection; `connection_id` picks another one from the list; `everywhere: true` revokes every app connected to this Hevy account and forgets every key it stored, and the name. Through a Cloudflare MCP portal it ends that connection and no other |
 | write | `create_body_measurement` | Weights in kg, circumferences in centimetres (field names carry the unit) |
 | read | `get_user_info`, `get_workout_count`, `get_workouts`, `get_workout`, `get_routines`, `get_routine`, `get_routine_folders`, `get_routine_folder`, `get_exercise_template`, `get_exercise_history`, `get_body_measurements`, `get_body_measurement` | Paginated where Hevy paginates (`pageSize` ≤ 10) |
 | read | `get_workout_events` | Workouts updated or deleted since a date, newest first: the delta feed for keeping a cached copy current without re-reading every page |
@@ -101,6 +101,7 @@ Claude ──token──▶ /mcp ──▶ fresh McpServer per request ──▶
 - **Claude** (web, desktop, Claude Code, mobile once added elsewhere): all plans, Free limited to one custom connector; Team and Enterprise need an Owner to add it.
 - **ChatGPT (web):** Business, Enterprise and Edu support custom MCP servers, writes included. OpenAI's help article names no personal plan (checked December 2026). Platform limits, not this server's.
 - **Cursor:** works via its own OAuth callback.
+- **[Cloudflare's MCP server portals](https://developers.cloudflare.com/cloudflare-one/access-controls/ai-controls/mcp-portals/):** add the address as a server with automatic OAuth and sign in once, as the portal's admin. Reading only, and it can disconnect only itself. A portal set to have each person sign in for themselves uses its own address for that, which this server refuses unless **Use the Cloudflare-hosted OAuth callback** is on.
 
 ## Limits and honesty
 
