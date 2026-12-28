@@ -191,13 +191,14 @@ app.get("/privacy", (c) => {
         <p><b>Not your workouts.</b> Nothing from your training log is stored here; requests go to Hevy and back. One exception: your exercise list is cached for six hours so the server doesn't ask Hevy for it on every search.</p>
         <h2>How long</h2>
         <p>One year from the day you connect, however often you use it. Your app refreshes its short-term access every seven days in the background; that doesn't extend the year. After a year the connection and the encrypted key are deleted and your assistant asks for the key again.</p>
-        <p>Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. "Disconnect from Hevy everywhere" deletes your name, those dates and the key's fingerprint too.</p>
+        <p>Disconnecting one app deletes that connection and the encrypted key stored with it. Your name, the dates you first and last connected, and the fingerprints of your account and key stay for up to a year after you last connected. Saying "disconnect from Hevy everywhere" in any app but a Cloudflare MCP portal deletes your name, those dates and the key's fingerprint too.</p>
         <p>Either way, a note that the connection ended stays for up to a year: a one-way fingerprint of your account, the connection's id, and the time. Never your key or name.</p>
         <h2>Who can read it</h2>
         <p>${operator} runs this server and could technically read your key while it is in use. Nobody else can read the stored copy. It is a personal project with no support promise, and Hevy doesn't make or endorse it. Hevy can change its API or cut off access to it.</p>
         <h2>Leaving</h2>
         <p><b>Tell your assistant "disconnect from Hevy".</b> Removes that app's connection and its copy of your key; other apps you connected keep working. Say "disconnect from Hevy everywhere" to remove every app and every stored copy of your key, and your name with them.</p>
-        <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it.</p>
+        <p><b>Connected through a Cloudflare MCP portal?</b> It can remove only its own connection, because other people may be using it. To remove every app and your name, say "disconnect from Hevy everywhere" in another app you connected. If the portal is your only connection, <a href="/start">connect another app</a> first, or ask ${operator} to remove you.</p>
+        <p><b>Or revoke the key on <a href="${HEVY_DEVELOPER_URL}" target="_blank" rel="noopener noreferrer">Hevy's Developer page</a>.</b> It stops working everywhere at once; this server drops its copy the next time an app tries to use it. Your name stays for up to a year; to remove that too, disconnect everywhere first.</p>
         <p>Removing the connection inside Claude does not delete the stored key.</p>
         <section class="strip">
           <p><a class="alone" href="/start">${back} Back to the start page</a></p>
@@ -263,7 +264,7 @@ function connectPage(o: ConnectPageOpts) {
         <button type="submit" class="btn wide${o.preview ? " off" : ""}" id="submit" ${o.preview ? "disabled" : ""}>Connect</button>
       </form>
       <section class="strip">
-        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. To leave, ${isPortal(o.client) ? "" : html`tell ${who} "disconnect from Hevy" or `}revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
+        <p>This server stores your key in encrypted form and uses it only to reach Hevy for you. ${o.operator} runs the server and could technically read the key. ${isPortal(o.client) ? "To cut the portal off, " : html`To leave, tell ${who} "disconnect from Hevy" or `}revoke the key on Hevy's Developer page. <a href="/privacy">See what's stored and for how long${to}</a></p>
       </section>
       <script nonce="${o.nonce}">
         (function () {
