@@ -131,7 +131,7 @@ interface StoredGrant {
  * (RFC 7009, at /token): the provider answers that itself, without a marker.
  *
  * The provider's refresh reads the grant and later saves it back whatever
- * happened in between (0.10.3, `handleRefreshTokenGrant`), so deleting the
+ * happened in between (0.10.6, `handleRefreshTokenGrant`), so deleting the
  * grant is not the end of it. `tomb:<userId>:<grantId>` is never written by
  * that path: both places that honour a credential check it, /mcp and the
  * token-exchange callback. It is kept for the grant's remaining life, and goes
