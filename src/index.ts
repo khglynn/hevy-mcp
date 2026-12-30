@@ -97,7 +97,7 @@ const buildProvider = (env: AppEnv) => new OAuthProvider<AppEnv>({
   allowPlainPKCE: false,
   // A token here is also the decryption key for someone's Hevy credential, so
   // access tokens are short and clients refresh them silently. The refresh
-  // token's clock does NOT slide on use (verified in 0.10.3: the grant's
+  // token's clock does NOT slide on use (verified in 0.10.6: the grant's
   // expiresAt is written once, at code exchange), so this is a hard lifetime:
   // a year from the day someone connects, then they paste their key again.
   accessTokenTTL: 7 * DAY,

@@ -6,7 +6,7 @@ A Cloudflare Worker MCP server wrapping the Hevy workout API, where every person
 
 ## Architecture
 
-`workers-oauth-provider` (0.10.3, pinned) wraps everything and owns `/token`, `/register`, token verification and revocation. Authenticated `/mcp` traffic reaches `src/index.ts`'s `api` handler with the grant's decrypted props on `ctx.props`; it builds a fresh `McpServer` per request via `createMcpHandler` from `agents/mcp/server` (`src/mcp.ts`). Everything else is the Hono app in `src/pages.ts`: `/start`, `/authorize`, `/approve`, `/privacy`, `/admin`.
+`workers-oauth-provider` (pinned in `package.json`) wraps everything and owns `/token`, `/register`, token verification and revocation. Authenticated `/mcp` traffic reaches `src/index.ts`'s `api` handler with the grant's decrypted props on `ctx.props`; it builds a fresh `McpServer` per request via `createMcpHandler` from `agents/mcp/server` (`src/mcp.ts`). Everything else is the Hono app in `src/pages.ts`: `/start`, `/authorize`, `/approve`, `/privacy`, `/admin`.
 
 - **Stateless per request, on purpose.** `McpAgent` (a Durable Object per session) was deprecated by the Agents SDK in 0.20.0 and, worse for a multi-user server, kept the Hevy key in DO storage addressed by a client-supplied session id. There is no DO now; the key exists only inside the encrypted grant and in memory during a request. Do not reintroduce per-session state.
 - **Props shape is versioned.** `{ v: 3, hevyApiKey, keyFingerprint, hevyUserId, name, canWrite, client }` (`HevyProps` in `src/mcp.ts`). Anything else gets an HTTP 401 with `WWW-Authenticate` so the client re-runs OAuth. Bump `PROPS_VERSION` when the shape changes; every existing grant then self-heals through a reconnect instead of breaking silently.
@@ -30,7 +30,7 @@ A Cloudflare Worker MCP server wrapping the Hevy workout API, where every person
 - `GET /v1/routines` and `GET /v1/routines/{id}` do not return the routine's own `notes` (checked 2026-09-02), so a read-then-write through `update_routine` would silently clear them; the tool makes `notes` required so the caller has to supply them (the wkt notes workflow always has them).
 - Hevy's read and write shapes differ in small ways that break "read it, edit it, send it back": routines come back with `supersets_id` but are written with `superset_id`, `rest_seconds` can arrive as a string, a `rep_range` can be one-sided, and body measurements come back with `abdomen`/`waist`/`hips`/`left_thigh`/`right_thigh`/`left_calf`/`right_calf` where the tools name them `*_cm`. The zod shapes accept both spellings and normalise before the call (`forHevyRoutine`, the `alias` fields).
 - Hevy quirk: `GET /v1/workouts/events` without `since` answers `{ page, page_count, workouts: [] }`, no events at all, although the spec says `since` defaults to 1970 (checked with a real key 2026-09-02). `get_workout_events` always sends `since`. Ground-truth every new Hevy endpoint with one real call before trusting the spec's shape.
-- `createMcpHandler` is given `allowedOriginHostnames: "*"`: agents 0.22.0 otherwise allowlists localhost only and 403s every request that carries an Origin header on the custom domain. `/mcp` is bearer-only and cookie-free, so Origin checks buy nothing there.
+- `createMcpHandler` is given `allowedOriginHostnames: "*"`: `agents` otherwise allowlists localhost only (still so in 0.38.1) and 403s every request that carries an Origin header on the custom domain. `/mcp` is bearer-only and cookie-free, so Origin checks buy nothing there.
 
 ## Observability
 
