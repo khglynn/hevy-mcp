@@ -5,8 +5,8 @@
 | Source | Rendered | Served at | Used for |
 |---|---|---|---|
 | `og-card.html` | `og-card.png` (1200x630) | `/og.png` | Link previews (iMessage, Slack, Twitter cards) via the `og:image` tag on the start, connect, and privacy pages |
-| `icon.html` | `icon-256.png` (256x256, see-through round the plate) | `/favicon.png`, `/favicon.ico` | Browser tab, the OAuth `logo_uri`, and the MCP server icon |
-| `icon.html?home` | `icon-home-180.png` (180x180, solid) | `/apple-touch-icon.png` | iOS home screen |
+| `icon.html` (Lift's eye, the same drawing as lift.kevinhg.com's favicon) | `icon-256.png` (256x256, see-through round the eye) | `/favicon.png`, `/favicon.ico` | Browser tab, the OAuth `logo_uri`, and the MCP server icon |
+| `icon.html` | `icon-home-180.png` (180x180, see-through too) | `/apple-touch-icon.png` | iOS home screen |
 | `copper.mjs` | WebP, straight into `src/art.ts` | `/art/<name>.webp` | The copper pipework on the pages |
 
 ## The pipework
@@ -22,10 +22,10 @@ Any headless browser works. With the Playwright CLI (the Playwright MCP's browse
 ```bash
 cd assets && python3 -m http.server 8791 --bind 127.0.0.1 &
 npx playwright screenshot --viewport-size=1200,630 --wait-for-timeout=2500 http://127.0.0.1:8791/og-card.html og-card.png
-npx playwright screenshot --viewport-size=180,180 'http://127.0.0.1:8791/icon.html?home' icon-home-180.png
-# The tab icon needs a see-through background, which that command can't give, so it uses the headless shell Playwright installs
+# The icons need a see-through background, which that command can't give, so they use the headless shell Playwright installs
 # (~/.cache/ms-playwright on Linux, ~/Library/Caches/ms-playwright on a Mac):
 <chrome-headless-shell> --default-background-color=00000000 --hide-scrollbars --window-size=256,256 --screenshot=icon-256.png http://127.0.0.1:8791/icon.html
+<chrome-headless-shell> --default-background-color=00000000 --hide-scrollbars --window-size=180,180 --screenshot=icon-home-180.png http://127.0.0.1:8791/icon.html
 kill %1
 ```
 
