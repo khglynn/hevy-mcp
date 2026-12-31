@@ -2,20 +2,29 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<!-- The plate, cut out: nothing behind it, so a tab shows a circle and never a square. ?home is the phone's
-     version, solid to the edges, because an iPhone fills see-through parts with black. -->
+<!-- Lift's eye, the same drawing as lift.kevinhg.com's favicon, with nothing behind it at any size. An iPhone's home screen paints see-through
+     parts black by itself. -->
 <style>
   html, body { margin: 0; overflow: hidden; background: transparent; }
   svg { display: block; width: 100vw; height: 100vh; }
 </style>
 </head>
 <body>
-<svg viewBox="0 0 512 512"><g id="plate"><circle cx="256" cy="256" r="244" fill="#ff7a1a"/><circle cx="256" cy="256" r="194" fill="#0b0d11"/><circle cx="256" cy="256" r="150" fill="#262d36"/><circle cx="256" cy="256" r="66" fill="#f3efe6"/></g></svg>
-<script>
-  if (location.search === "?home") {
-    document.body.style.background = "#0b0d11";
-    document.getElementById("plate").setAttribute("transform", "translate(256 256) scale(.88) translate(-256 -256)");
-  }
-</script>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <path fill="#060610" d="M1 74C56 88 104 18 179 24C164 42 168 102 125 132C80 163 27 133 1 79Z"/>
+  <clipPath id="lid"><path d="M18 89C65 94 106 41 161 41C144 133 69 168 18 89Z"/></clipPath>
+  <g clip-path="url(#lid)">
+  <rect width="180" height="180" fill="#fffdf7"/>
+  <circle cx="95" cy="85" r="48" fill="#3dff1a" stroke="#060610" stroke-width="5"/>
+  <g fill="#060610">
+    <rect x="90" y="59" width="10" height="75" rx="5"/>
+    <rect x="83" y="68" width="24" height="8" rx="4.5"/>
+    <rect x="79" y="78" width="32" height="8" rx="5"/>
+    <rect x="79" y="109" width="32" height="8" rx="5"/>
+    <rect x="83" y="121" width="24" height="8" rx="4.5"/>
+  </g>
+  <circle fill="white" cx="66" cy="94" r="9"/>
+  </g>
+</svg>
 </body>
 </html>
